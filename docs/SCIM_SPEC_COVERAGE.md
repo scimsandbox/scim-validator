@@ -6,10 +6,10 @@
 ### Coverage Summary
 
 - **Total Requirements Tracked**: 569 (550 keyword, 19 implicit)
-- **Features**: 470 (470 implemented, 0 still @Ignore'd skeletons)
+- **Features**: 474 (474 implemented, 0 still @Ignore'd skeletons)
 - **Mandatory (`tested`)**: 186 (186 implemented, 0 skeletons)
-- **Optional (`optional`)**: 284 (284 implemented, 0 skeletons)
-- **N/A (`na`)**: 99
+- **Optional (`optional`)**: 288 (288 implemented, 0 skeletons)
+- **N/A (`na`)**: 95
 - **Unassigned (`unassigned`)**: 0
 - **Gap (`gap`)**: 0
 
@@ -17,7 +17,7 @@
 
 | Kind | Requirements | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| keyword | 550 | 176 | 275 | 99 | 451 | 0 | 0 |
+| keyword | 550 | 176 | 279 | 95 | 455 | 0 | 0 |
 | implicit | 19 | 10 | 9 | 0 | 19 | 0 | 0 |
 
 ### By RFC
@@ -25,7 +25,7 @@
 | RFC | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | 7643 | 206 | 195 | 11 | 115 | 64 | 27 | 179 | 0 | 0 |
-| 7644 | 283 | 275 | 8 | 69 | 161 | 53 | 230 | 0 | 0 |
+| 7644 | 283 | 275 | 8 | 69 | 165 | 49 | 234 | 0 | 0 |
 | 9865 | 31 | 31 | 0 | 0 | 24 | 7 | 24 | 0 | 0 |
 | 9967 | 49 | 49 | 0 | 2 | 35 | 12 | 37 | 0 | 0 |
 
@@ -33,8 +33,8 @@
 
 | Level | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| MUST | 319 | 300 | 19 | 155 | 126 | 38 | 281 | 0 |
-| SHOULD | 72 | 72 | 0 | 31 | 10 | 31 | 41 | 0 |
+| MUST | 319 | 300 | 19 | 155 | 129 | 35 | 284 | 0 |
+| SHOULD | 72 | 72 | 0 | 31 | 11 | 30 | 42 | 0 |
 | MAY | 178 | 178 | 0 | 0 | 148 | 30 | 148 | 0 |
 
 ### By Capability
@@ -44,7 +44,7 @@
 | async | 40 | 40 | 0 | 0 | 35 | 5 | 35 | 0 |
 | bulk | 30 | 30 | 0 | 0 | 29 | 1 | 29 | 0 |
 | changePassword | 7 | 7 | 0 | 0 | 3 | 4 | 3 | 0 |
-| core | 361 | 350 | 11 | 186 | 94 | 81 | 280 | 0 |
+| core | 361 | 350 | 11 | 186 | 98 | 77 | 284 | 0 |
 | cursorPagination | 31 | 31 | 0 | 0 | 24 | 7 | 24 | 0 |
 | enterprise | 4 | 3 | 1 | 0 | 4 | 0 | 4 | 0 |
 | etag | 6 | 5 | 1 | 0 | 6 | 0 | 6 | 0 |
@@ -506,26 +506,26 @@
 | RFC7644-6.1-26ac86 | keyword | 7644 | [6.1](https://www.rfc-editor.org/rfc/rfc7644#section-6.1) | multi-tenancy | MAY | core | na | N/A | - | In a multi-tenant SCIM environment, the service provider MAY use one of the authentication mechanisms discussed in Section 2 to determine the identity of the client and thus infer the associated Tenant. (reason: not-observable) |
 | RFC7644-6.1-60ca92 | keyword | 7644 | [6.1](https://www.rfc-editor.org/rfc/rfc7644#section-6.1) | multi-tenancy | MAY | core | na | N/A | - | For multi-tenant SCIM implementations where a client is associated with more than one Tenant, the service provider MAY use one of the methods in Section 6.1 (such as URL path, subdomain, or HTTP header) for explicit specification of the Tenant. (reason: deployment) |
 | RFC7644-7.1-a87607 | keyword | 7644 | [7.1](https://www.rfc-editor.org/rfc/rfc7644#section-7.1) | security | MUST | core | na | N/A | - | As stated in Section 2.7.1 of [RFC7230], a SCIM client MUST NOT generate the "userinfo" (i.e., username and password) component (and its "@" delimiter) when an "http" URI reference is generated with a message. (reason: client-side) |
-| RFC7644-7.2-011e97 | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MUST | core | na | N/A | - | Because SCIM resources contain sensitive information, SCIM clients and service providers MUST require the use of a transport-layer security mechanism when communicating with SCIM service providers. (reason: deployment) |
-| RFC7644-7.2-b2c3cc | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MUST | core | na | N/A | - | The SCIM service provider MUST support TLS 1.2 [RFC5246]. (reason: deployment) |
+| RFC7644-7.2-011e97 | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MUST | core | optional | Implemented | [Rfc7644SecuritySpec.groovy:57](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L57) | Because SCIM resources contain sensitive information, SCIM clients and service providers MUST require the use of a transport-layer security mechanism when communicating with SCIM service providers. |
+| RFC7644-7.2-b2c3cc | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MUST | core | optional | Implemented | [Rfc7644SecuritySpec.groovy:82](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L82) | The SCIM service provider MUST support TLS 1.2 [RFC5246]. |
 | RFC7644-7.2-ae1794 | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MAY | core | na | N/A | - | In addition to TLS 1.2 [RFC5246], the SCIM service provider MAY support additional transport-layer security mechanisms meeting its security requirements. (reason: deployment) |
 | RFC7644-7.2-2141b4 | keyword | 7644 | [7.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.2) | security | MUST | core | na | N/A | - | When using TLS to communicate with a SCIM service provider, the client MUST perform a TLS/SSL server identity check per [RFC6125]. (reason: client-side) |
 | RFC7644-7.3-01804a | keyword | 7644 | [7.3](https://www.rfc-editor.org/rfc/rfc7644#section-7.3) | security | MUST | core | na | N/A | - | When using authorization tokens such as those issued by OAuth 2.0 [RFC6749], SCIM implementers MUST take into account threats and countermeasures as documented in Section 8 of [RFC7521]. (reason: process) |
 | RFC7644-7.4-cb7a78 | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | MAY | core | na | N/A | - | Since the possession of a bearer token or cookie MAY authorize the holder to potentially read, modify, or delete SCIM resources, bearer tokens and cookies are required to contain sufficient entropy to prevent a random guessing attack (see Section 5.2 of [RFC6750] and Section 5.1.4.2.2 of [RFC6819]). (reason: not-observable) |
-| RFC7644-7.4-fa50f2 | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | MUST | core | na | N/A | - | As with all SCIM communications, bearer tokens and HTTP cookies MUST be exchanged using TLS. (reason: deployment) |
+| RFC7644-7.4-fa50f2 | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | MUST | core | optional | Implemented | [Rfc7644SecuritySpec.groovy:104](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L104) | As with all SCIM communications, bearer tokens and HTTP cookies MUST be exchanged using TLS. |
 | RFC7644-7.4-66599e | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | MUST | core | na | N/A | - | Bearer tokens used in SCIM communications MUST have a limited lifetime that can be determined directly or indirectly (e.g., by checking with a validation service) by the service provider. (reason: not-observable) |
 | RFC7644-7.4-ef53b4 | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | MAY | core | na | N/A | - | When bearer tokens expire in OAuth 2.0, a SCIM client MAY use OAuth token refresh to obtain a new bearer token after authenticating to an authorization server (see Section 6 of [RFC6749]). (reason: client-side) |
 | RFC7644-7.4-2ae034 | keyword | 7644 | [7.4](https://www.rfc-editor.org/rfc/rfc7644#section-7.4) | security | SHOULD | core | na | N/A | - | As with bearer tokens, an HTTP cookie used in SCIM communications SHOULD last no longer than the lifetime of a browser session. (reason: deployment) |
 | RFC7644-7.5.1-1a894d | keyword | 7644 | [7.5.1](https://www.rfc-editor.org/rfc/rfc7644#section-7.5.1) | security | MUST | core | na | N/A | - | Because SCIM attributes may contain personally identifying information and other sensitive personal data, the privacy considerations in the Security Considerations section of [RFC7643] MUST be considered. (reason: process) |
 | RFC7644-7.5.2-461c09 | keyword | 7644 | [7.5.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.5.2) | security | SHOULD | core | na | N/A | - | As mentioned in Section 9.4 of [RFC7231], SCIM clients requesting information using query filters that use HTTP GET SHOULD give consideration to the information content of the filters and whether or not their exposure in a URI would represent a breach of security or confidentiality through leakage in web browsers or server logs. (reason: client-side) |
 | RFC7644-7.5.2-3e7c01 | keyword | 7644 | [7.5.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.5.2) | security | SHOULD | core | na | N/A | - | When query filters contain personally identifiable information or other sensitive information whose exposure in a URI would represent a breach of security or confidentiality, SCIM clients SHOULD query using HTTP POST (see Section 3.4.3). (reason: client-side) |
-| RFC7644-7.5.2-8e40db | keyword | 7644 | [7.5.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.5.2) | security | SHOULD | core | na | N/A | - | SCIM servers that receive HTTP GET requests using filters that contain sensitive or confidential personal information SHOULD respond with HTTP status code 403 to indicate that the operation is forbidden. (reason: deployment) |
+| RFC7644-7.5.2-8e40db | keyword | 7644 | [7.5.2](https://www.rfc-editor.org/rfc/rfc7644#section-7.5.2) | security | SHOULD | core | optional | Implemented | [Rfc7644SecuritySpec.groovy:126](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L126) | SCIM servers that receive HTTP GET requests using filters that contain sensitive or confidential personal information SHOULD respond with HTTP status code 403 to indicate that the operation is forbidden. |
 | RFC7644-7.6-5c616c | keyword | 7644 | [7.6](https://www.rfc-editor.org/rfc/rfc7644#section-7.6) | security | MAY | core | na | N/A | - | If a SCIM service provider accepts anonymous requests such as SCIM resource creation requests via HTTP POST, security countermeasures (such as rate limiting requests, requiring CAPTCHAs, or requiring out-of-band validation) MAY be used to prevent or limit exposure to attacks. (reason: process) |
 | RFC7644-7.6-deed30 | keyword | 7644 | [7.6](https://www.rfc-editor.org/rfc/rfc7644#section-7.6) | security | MAY | core | na | N/A | - | To protect against attacks when accepting anonymous requests, a SCIM service provider can limit the number of requests that any particular client MAY make in a period of time. (reason: deployment) |
 | RFC7644-7.7-f11467 | keyword | 7644 | [7.7](https://www.rfc-editor.org/rfc/rfc7644#section-7.7) | security | SHOULD | core | na | N/A | - | To protect the storage of credentials in SCIM deployments, administrators SHOULD follow the credential storage recommendations outlined in Section 5.1.4.1 of [RFC6819]. (reason: deployment) |
 | RFC7644-7.7-df27c4 | keyword | 7644 | [7.7](https://www.rfc-editor.org/rfc/rfc7644#section-7.7) | security | SHOULD | core | na | N/A | - | As outlined in Section 5.1.4.2 of [RFC6819], administrators of SCIM deployments SHOULD take countermeasures (such as rate limiting, lockouts, and strong secret policies) to prevent online attacks on secrets. (reason: deployment) |
 | RFC7644-7.7-5cc3ed | keyword | 7644 | [7.7](https://www.rfc-editor.org/rfc/rfc7644#section-7.7) | security | SHOULD | core | na | N/A | - | SCIM service providers SHOULD define an access control model that differentiates between individual client applications and their specific need to access information, and any User self-service rights to review and update personal profile information. (reason: deployment) |
-| RFC7644-7.8-432b0b | keyword | 7644 | [7.8](https://www.rfc-editor.org/rfc/rfc7644#section-7.8) | security | MUST | core | tested | Implemented | [Rfc7644SecuritySpec.groovy:22](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L22) | When comparing Unicode strings in SCIM, such as those in query filters or when testing for uniqueness of usernames and passwords, strings MUST be appropriately prepared before comparison as specified in Section 5. |
+| RFC7644-7.8-432b0b | keyword | 7644 | [7.8](https://www.rfc-editor.org/rfc/rfc7644#section-7.8) | security | MUST | core | tested | Implemented | [Rfc7644SecuritySpec.groovy:165](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644SecuritySpec.groovy#L165) | When comparing Unicode strings in SCIM, such as those in query filters or when testing for uniqueness of usernames and passwords, strings MUST be appropriately prepared before comparison as specified in Section 5. |
 | RFC7644-8.1-98ef08 | keyword | 7644 | [8.1](https://www.rfc-editor.org/rfc/rfc7644#section-8.1) | registry | SHOULD | core | tested | Implemented | [Rfc7644RegistrySpec.groovy:15](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7644RegistrySpec.groovy#L15) | Applications intending to use the SCIM protocol SHOULD use the "application/scim+json" media type. |
 | RFC9865-2-351699 | keyword | 9865 | [2](https://www.rfc-editor.org/rfc/rfc9865#section-2) | cursor-pagination | MUST | cursorPagination | optional | Implemented | [Rfc9865CursorPaginationSpec.groovy:20](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc9865CursorPaginationSpec.groovy#L20) | The "cursor" query parameter value MUST be empty or omitted for the first request of a cursor-paginated query. |
 | RFC9865-2-11e103 | keyword | 9865 | [2](https://www.rfc-editor.org/rfc/rfc9865#section-2) | cursor-pagination | MUST | cursorPagination | optional | Implemented | [Rfc9865CursorPaginationSpec.groovy:43](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc9865CursorPaginationSpec.groovy#L43) | A negative value for the "count" query parameter, which specifies the desired maximum number of query results per page, SHALL be interpreted as "0". |
