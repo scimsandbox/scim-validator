@@ -14,10 +14,10 @@
 - Only **Verified** errata are applied. 15 of 16 for RFC 7643 (6004 and the section 8.7.2 part of
   8475 skipped, JSON examples only), 5 of 5 for RFC 7644. See `errata-report-rfcNNNN.md`.
 
-## Open item: implicit rules (deferred)
+## Implicit rules (`src/main/resources/spec/implicit/`)
 
-Rules stated without an upper-case RFC 2119 keyword are **not** in the extraction. For RFC 7643
-roughly 100 candidates exist in typical forms:
+Rules stated without an upper-case RFC 2119 keyword are **not** in the deterministic keyword
+extraction (`normative-rfcNNNN.json` / `rfcNNNN-requirements.yaml`). Typical forms include:
 
 - characteristic assignments: "has a mutability of readOnly", "caseExact as true",
   "All attributes have a mutability of readOnly", "returned characteristic of always"
@@ -25,10 +25,24 @@ roughly 100 candidates exist in typical forms:
 - lower-case modals: "must be a unique URI", "should be resolved", "cannot modify"
 - value formats and closed value sets: "Valid values are ...", "HTTP-addressable URL"
 - "READ-ONLY." on sub-attributes with no keyword (display, manager.displayName)
-- process/guidance text in sections 9.3 and 10.3 (not testable by a validator)
+- table semantics (e.g., RFC 7644 Table 3 filter operators, Table 9 error keywords)
 
-Status: **not adopted**. If this is picked up in the future, keep such records in a separate class
-(for example `kind: "implicit"` with no `level` until a mapping convention is decided).
+Status: **adopted as a separate curated catalog class** under
+`src/main/resources/spec/implicit/*-requirements.yaml` with `kind: "implicit"` and a mandatory
+`rationale`. Validated mechanically by `check_implicit_requirements.py`:
+
+- **No keyword duplication:** RFC-traced implicit entries (`rfc != "none"`) MUST quote verbatim text
+  from `rfcNNNN-fixed.txt` at `lines` and MUST NOT contain any upper-case RFC 2119 keyword (those
+  belong solely in the deterministic keyword catalogs).
+- **Non-RFC entries (`rfc: "none"`):** Must use `section: ""`, `quote: ""`, omit `lines`/`in_table`,
+  and hash a stable kebab-case `subject` key (`IMP-<area>-<hash6>`) rather than `summary`.
+- **Normative level mapping convention:**
+  - `MUST`: explicit structural/semantic definitions whose violation breaks SCIM interoperability or
+    schema validity.
+  - `SHOULD`: expected behaviors where compliant servers may legitimately differ.
+  - `MAY`: purely optional probes.
+  - Any implicit requirement whose test can conditionally abort via `TestAbortedException` MUST use
+    `disposition: "optional"` (or `level: "MAY"`).
 
 ## Cross-RFC amendments
 

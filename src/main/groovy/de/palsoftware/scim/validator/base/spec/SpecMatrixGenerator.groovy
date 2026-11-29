@@ -14,9 +14,10 @@ import java.nio.file.Paths
  * Generates and verifies traceability between the SCIM requirement catalogs and the validator specs.
  *
  * Inputs:
- * - src/main/resources/spec/rfc{7643,7644,9865,9967}-requirements.yaml
- * - the compiled Rfc*Spec classes in package de.palsoftware.scim.validator.specs
- *   (listed from src/main/groovy/de/palsoftware/scim/validator/specs/Rfc*Spec.groovy, inspected by reflection)
+ * - src/main/resources/spec/rfc{7643,7644,9865,9967}-requirements.yaml (generated keyword catalogs)
+ * - src/main/resources/spec/implicit/*-requirements.yaml (curated implicit catalogs, if present)
+ * - the compiled Rfc*Spec and ScimImplicit*Spec classes in package de.palsoftware.scim.validator.specs
+ *   (listed from src/main/groovy/de/palsoftware/scim/validator/specs/, inspected by reflection)
  *
  * Outputs:
  * - docs/TEST_SPEC_MAP.md (test to spec)
@@ -35,9 +36,12 @@ class SpecMatrixGenerator {
     static final String SPECS_PACKAGE = "de.palsoftware.scim.validator.specs"
     static final String SPECS_PATH = "src/main/groovy/de/palsoftware/scim/validator/specs"
     static final String CORE = "core"
+    static final String KIND_KEYWORD = "keyword"
+    static final String KIND_IMPLICIT = "implicit"
 
     static class Requirement {
         String id
+        String kind = KIND_KEYWORD
         String rfc
         String section
         String subject
@@ -45,6 +49,7 @@ class SpecMatrixGenerator {
         String polarity
         String quote
         String summary
+        String rationale = ""
         String area
         String capability
         String disposition
@@ -142,12 +147,26 @@ class SpecMatrixGenerator {
 
         Path specDir = projectRoot.resolve("src/main/resources/spec")
         List<Path> catalogFiles = []
-        if (Files.exists(specDir)) {
+        if (Files.isDirectory(specDir)) {
             try (def stream = Files.list(specDir)) {
-                catalogFiles = stream
-                    .filter { it.fileName.toString().endsWith("-requirements.yaml") }
-                    .sorted { Path p1, Path p2 -> p1.fileName.toString() <=> p2.fileName.toString() }
-                    .toList()
+                catalogFiles.addAll(
+                    stream
+                        .filter { Files.isRegularFile(it) && it.fileName.toString().endsWith("-requirements.yaml") }
+                        .sorted { Path p1, Path p2 -> p1.fileName.toString() <=> p2.fileName.toString() }
+                        .toList()
+                )
+            }
+        }
+
+        Path implicitDir = specDir.resolve("implicit")
+        if (Files.isDirectory(implicitDir)) {
+            try (def stream = Files.list(implicitDir)) {
+                catalogFiles.addAll(
+                    stream
+                        .filter { Files.isRegularFile(it) && it.fileName.toString().endsWith("-requirements.yaml") }
+                        .sorted { Path p1, Path p2 -> p1.fileName.toString() <=> p2.fileName.toString() }
+                        .toList()
+                )
             }
         }
 
@@ -157,18 +176,23 @@ class SpecMatrixGenerator {
                 docs.each { item ->
                     Requirement req = new Requirement(
                         id: item.id?.toString()?.trim(),
-                        rfc: item.rfc?.toString()?.trim(),
-                        section: item.section?.toString()?.trim(),
+                        kind: item.kind?.toString()?.trim() ?: KIND_KEYWORD,
+                        rfc: item.rfc?.toString()?.trim() ?: "",
+                        section: item.section?.toString()?.trim() ?: "",
                         subject: item.subject?.toString()?.trim() ?: "",
                         level: item.level?.toString()?.trim(),
                         polarity: item.polarity?.toString()?.trim(),
                         quote: item.quote?.toString()?.trim() ?: "",
                         summary: item.summary?.toString()?.trim() ?: "",
+                        rationale: item.rationale?.toString()?.trim() ?: "",
                         area: item.area?.toString()?.trim() ?: "",
                         capability: item.capability?.toString()?.trim() ?: CORE,
                         disposition: item.disposition?.toString()?.trim() ?: "unassigned",
                         reason: item.reason?.toString()?.trim() ?: ""
                     )
+                    if (result.containsKey(req.id)) {
+                        throw new IllegalStateException("Duplicate requirement id '${req.id}' in ${path.fileName}")
+                    }
                     result.put(req.id, req)
                 }
             }
@@ -178,8 +202,8 @@ class SpecMatrixGenerator {
     }
 
     /**
-     * Inspects the compiled Rfc*Spec classes by reflection. The class names come from the
-     * Rfc*Spec.groovy files in the specs directory, so the main sources must be compiled.
+     * Inspects the compiled Rfc*Spec and ScimImplicit*Spec classes by reflection. The class names come from
+     * the matching Groovy files in the specs directory, so the main sources must be compiled.
      */
     List<Feature> scanFeatures() {
         List<Feature> features = []
@@ -191,7 +215,7 @@ class SpecMatrixGenerator {
         List<Path> files
         try (def stream = Files.list(specsDir)) {
             files = stream
-                .filter { it.fileName.toString() ==~ /Rfc\d+\w*Spec\.groovy/ }
+                .filter { it.fileName.toString() ==~ /(Rfc\d+\w*|ScimImplicit\w*)Spec\.groovy/ }
                 .sorted { Path p1, Path p2 -> p1.fileName.toString() <=> p2.fileName.toString() }
                 .toList()
         }
@@ -282,7 +306,8 @@ class SpecMatrixGenerator {
                         req.features.collect { "${it.fileName}:${it.lineNumber}" }.join(", "))
                 }
             } else if (req.features.isEmpty()) {
-                errors.add("Requirement ${req.id} (RFC ${req.rfc} section ${req.section}, disposition=${req.disposition}) has no feature")
+                String origin = (req.rfc && req.rfc != "none") ? "RFC ${req.rfc} section ${req.section}" : "implicit"
+                errors.add("Requirement ${req.id} (${origin}, disposition=${req.disposition}) has no feature")
             }
         }
 
@@ -308,30 +333,36 @@ class SpecMatrixGenerator {
     }
 
     private static String sectionLink(Requirement req) {
-        return (req.rfc && req.section) ?
-            "[${req.section}](https://www.rfc-editor.org/rfc/rfc${req.rfc}#section-${req.section})" : (req.section ?: "-")
+        if (!req || !req.rfc || req.rfc == "none" || !req.section) {
+            return "-"
+        }
+        return "[${req.section}](https://www.rfc-editor.org/rfc/rfc${req.rfc}#section-${req.section})"
     }
 
     private static String stateOf(Feature f) {
         return f.ignored ? "skeleton" : "implemented"
     }
 
+    private static String kindOf(Requirement req) {
+        return (req && req.kind) ? req.kind : KIND_KEYWORD
+    }
+
     String generateTestSpecMap(List<Feature> features, Map<String, Requirement> requirements) {
         StringBuilder sb = new StringBuilder()
         sb.append("# SCIM 2.0 Test to Specification Traceability Map\n\n")
         sb.append("*Auto-generated by `SpecMatrixGenerator`. Do not edit by hand.*\n\n")
-        sb.append("| Requirement ID | Feature | File:Line | RFC | Section | Area | Level | Capability | Disposition | State | Summary |\n")
-        sb.append("| :--- | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |\n")
+        sb.append("| Requirement ID | Kind | Feature | File:Line | RFC | Section | Area | Level | Capability | Disposition | State | Summary |\n")
+        sb.append("| :--- | :---: | :--- | :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- |\n")
 
         features.each { f ->
             String link = "[${f.fileName}:${f.lineNumber}](../${SPECS_PATH}/${f.fileName}#L${f.lineNumber})"
             if (f.specRefs.isEmpty()) {
-                sb.append("| - | ${escapePipes(f.name)} | ${link} | - | - | - | - | ${f.capability} | - | ${stateOf(f)} | - |\n")
+                sb.append("| - | - | ${escapePipes(f.name)} | ${link} | - | - | - | - | ${f.capability} | - | ${stateOf(f)} | - |\n")
             } else {
                 f.specRefs.each { refId ->
                     Requirement req = requirements.get(refId)
                     String desc = req ? (req.summary ?: req.quote) : null
-                    sb.append("| ${refId} | ${escapePipes(f.label)} | ${link} | ${req ? req.rfc : '-'} | ${req ? sectionLink(req) : '-'} | " +
+                    sb.append("| ${refId} | ${req ? kindOf(req) : '-'} | ${escapePipes(f.label)} | ${link} | ${req ? req.rfc : '-'} | ${req ? sectionLink(req) : '-'} | " +
                         "${req ? req.area : '-'} | ${req ? req.level : '-'} | ${f.capability} | ${req ? req.disposition : '-'} | ${stateOf(f)} | ${desc ? escapePipes(desc) : '-'} |\n")
                 }
             }
@@ -344,56 +375,88 @@ class SpecMatrixGenerator {
         StringBuilder sb = new StringBuilder()
         sb.append("# SCIM 2.0 Specification Coverage Matrix\n\n")
         sb.append("*Auto-generated by `SpecMatrixGenerator`. Do not edit by hand.*\n")
-        sb.append("*Specification Basis: RFC 7643, RFC 7644, RFC 9865, RFC 9967 + Verified Errata*\n\n")
+        sb.append("*Specification Basis: RFC 7643, RFC 7644, RFC 9865, RFC 9967 + Verified Errata + Curated Implicit Rules*\n\n")
 
         List<Requirement> all = requirements.values().toList()
         long implementedFeatures = features.count { !it.ignored }
         long skeletonFeatures = features.count { it.ignored }
+        long keywordCount = all.count { kindOf(it) == KIND_KEYWORD }
+        long implicitCount = all.count { kindOf(it) == KIND_IMPLICIT }
+
+        List<Requirement> testedReqs = all.findAll { it.disposition == "tested" }
+        List<Feature> testedFeatures = testedReqs.collectMany { it.features }
+        List<Requirement> optionalReqs = all.findAll { it.disposition == "optional" }
+        List<Feature> optionalFeatures = optionalReqs.collectMany { it.features }
 
         sb.append("### Coverage Summary\n\n")
-        sb.append("- **Total Requirements Tracked**: ${all.size()}\n")
+        sb.append("- **Total Requirements Tracked**: ${all.size()} (${keywordCount} keyword, ${implicitCount} implicit)\n")
         sb.append("- **Features**: ${features.size()} (${implementedFeatures} implemented, ${skeletonFeatures} still @Ignore'd skeletons)\n")
-        ["unassigned", "tested", "optional", "na", "gap"].each { d ->
-            sb.append("- **Disposition ${d}**: ${all.count { it.disposition == d }}\n")
-        }
+        sb.append("- **Mandatory (`tested`)**: ${testedReqs.size()} (${testedFeatures.count { !it.ignored }} implemented, ${testedFeatures.count { it.ignored }} skeletons)\n")
+        sb.append("- **Optional (`optional`)**: ${optionalReqs.size()} (${optionalFeatures.count { !it.ignored }} implemented, ${optionalFeatures.count { it.ignored }} skeletons)\n")
+        sb.append("- **N/A (`na`)**: ${all.count { it.disposition == 'na' }}\n")
+        sb.append("- **Unassigned (`unassigned`)**: ${all.count { it.disposition == 'unassigned' }}\n")
+        sb.append("- **Gap (`gap`)**: ${all.count { it.disposition == 'gap' }}\n")
         List<String> otherDispositions = all.collect { it.disposition }.unique().findAll { !(it in ["unassigned", "tested", "optional", "na", "gap"]) }
         otherDispositions.each { d -> sb.append("- **Disposition ${d}**: ${all.count { it.disposition == d }}\n") }
         sb.append("\n")
 
+        sb.append("### By Kind\n\n")
+        sb.append("| Kind | Requirements | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |\n")
+        sb.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+        List<String> kinds = [KIND_KEYWORD, KIND_IMPLICIT]
+        all.collect { kindOf(it) }.unique().findAll { !(it in kinds) }.sort().each { kinds.add(it) }
+        kinds.each { kind ->
+            List<Requirement> rs = all.findAll { kindOf(it) == kind }
+            List<Feature> fs = rs.collectMany { it.features }
+            sb.append("| ${kind} | ${rs.size()} | ${rs.count { it.disposition == 'tested' }} | ${rs.count { it.disposition == 'optional' }} | " +
+                "${rs.count { it.disposition == 'na' }} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} | ${rs.count { it.disposition == 'unassigned' }} |\n")
+        }
+        sb.append("\n")
+
         sb.append("### By RFC\n\n")
-        sb.append("| RFC | Requirements | Features | Implemented | Skeletons | N/A | Unassigned |\n")
-        sb.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
-        all.collect { it.rfc }.unique().sort().each { rfc ->
+        sb.append("| RFC | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |\n")
+        sb.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
+        List<String> rfcs = all.collect { it.rfc }.unique().sort { String a, String b ->
+            int noneCmp = (a == "none" ? 1 : 0) <=> (b == "none" ? 1 : 0)
+            noneCmp != 0 ? noneCmp : a <=> b
+        }
+        rfcs.each { rfc ->
             List<Requirement> rs = all.findAll { it.rfc == rfc }
             List<Feature> fs = rs.collectMany { it.features }
-            sb.append("| ${rfc} | ${rs.size()} | ${fs.size()} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} | " +
-                "${rs.count { it.disposition == 'na' }} | ${rs.count { it.disposition == 'unassigned' }} |\n")
+            sb.append("| ${rfc} | ${rs.size()} | ${rs.count { kindOf(it) == KIND_KEYWORD }} | ${rs.count { kindOf(it) == KIND_IMPLICIT }} | " +
+                "${rs.count { it.disposition == 'tested' }} | ${rs.count { it.disposition == 'optional' }} | " +
+                "${rs.count { it.disposition == 'na' }} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} | " +
+                "${rs.count { it.disposition == 'unassigned' }} |\n")
         }
         sb.append("\n")
 
         sb.append("### By Level\n\n")
-        sb.append("| Level | Requirements | Implemented | Skeletons | N/A |\n")
-        sb.append("| :---: | :---: | :---: | :---: | :---: |\n")
+        sb.append("| Level | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons |\n")
+        sb.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
         ["MUST", "SHOULD", "MAY"].each { level ->
             List<Requirement> rs = all.findAll { it.level == level }
             List<Feature> fs = rs.collectMany { it.features }
-            sb.append("| ${level} | ${rs.size()} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} | ${rs.count { it.disposition == 'na' }} |\n")
+            sb.append("| ${level} | ${rs.size()} | ${rs.count { kindOf(it) == KIND_KEYWORD }} | ${rs.count { kindOf(it) == KIND_IMPLICIT }} | " +
+                "${rs.count { it.disposition == 'tested' }} | ${rs.count { it.disposition == 'optional' }} | " +
+                "${rs.count { it.disposition == 'na' }} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} |\n")
         }
         sb.append("\n")
 
         sb.append("### By Capability\n\n")
-        sb.append("| Capability | Requirements | Implemented | Skeletons | N/A |\n")
-        sb.append("| :--- | :---: | :---: | :---: | :---: |\n")
+        sb.append("| Capability | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons |\n")
+        sb.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |\n")
         all.collect { it.capability }.unique().sort().each { cap ->
             List<Requirement> rs = all.findAll { it.capability == cap }
             List<Feature> fs = rs.collectMany { it.features }
-            sb.append("| ${cap} | ${rs.size()} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} | ${rs.count { it.disposition == 'na' }} |\n")
+            sb.append("| ${cap} | ${rs.size()} | ${rs.count { kindOf(it) == KIND_KEYWORD }} | ${rs.count { kindOf(it) == KIND_IMPLICIT }} | " +
+                "${rs.count { it.disposition == 'tested' }} | ${rs.count { it.disposition == 'optional' }} | " +
+                "${rs.count { it.disposition == 'na' }} | ${fs.count { !it.ignored }} | ${fs.count { it.ignored }} |\n")
         }
         sb.append("\n")
 
         sb.append("### Requirements\n\n")
-        sb.append("| Requirement ID | RFC | Section | Area | Level | Capability | Disposition | Status | Feature | Summary / Reason |\n")
-        sb.append("| :--- | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- | :--- |\n")
+        sb.append("| Requirement ID | Kind | RFC | Section | Area | Level | Capability | Disposition | Status | Feature | Summary / Reason |\n")
+        sb.append("| :--- | :---: | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :--- | :--- |\n")
 
         all.each { req ->
             String status
@@ -412,7 +475,7 @@ class SpecMatrixGenerator {
             if (req.reason) {
                 text += " (reason: ${escapePipes(req.reason)})"
             }
-            sb.append("| ${req.id} | ${req.rfc} | ${sectionLink(req)} | ${req.area} | ${req.level} | ${req.capability} | ${req.disposition} | ${status} | ${featureStr} | ${text} |\n")
+            sb.append("| ${req.id} | ${kindOf(req)} | ${req.rfc} | ${sectionLink(req)} | ${req.area} | ${req.level} | ${req.capability} | ${req.disposition} | ${status} | ${featureStr} | ${text} |\n")
         }
 
         return sb.toString()

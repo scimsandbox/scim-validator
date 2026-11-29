@@ -1,4 +1,5 @@
 """Shared settings for the spec-sources scripts: file names per RFC and per-RFC parsing options."""
+import hashlib
 import os
 import re
 
@@ -107,7 +108,7 @@ def capability_of(rfc, section, subject=""):
 AREAS = ["general", "attribute-model", "common-attributes", "user-group-schemas", "service-provider-config",
          "resource-type", "schema-definition", "auth", "resources", "query", "filtering", "sorting-pagination",
          "patch", "bulk", "me", "formats", "errors", "versioning", "multi-tenancy", "security", "registry",
-         "cursor-pagination", "events", "async"]
+         "cursor-pagination", "events", "async", "schema-conformance", "discovery-readonly"]
 AREA_DEFAULT = {"7643": "general", "7644": "general", "9865": "cursor-pagination", "9967": "events"}
 AREA_RULES = {
     "7643": {"2": "attribute-model", "3": "common-attributes", "4": "user-group-schemas",
@@ -134,3 +135,33 @@ def area_of(rfc, section):
 def catalog_path(rfc):
     """The generated requirements catalog, shipped in the jar (the validator UI reads it from the classpath)."""
     return os.path.join(HERE, "..", "src", "main", "resources", "spec", f"rfc{rfc}-requirements.yaml")
+
+
+IMPLICIT_DIR = os.path.join(HERE, "..", "src", "main", "resources", "spec", "implicit")
+
+
+def implicit_catalog_paths():
+    """Sorted paths to curated implicit requirement catalogs (*-requirements.yaml), or [] if none exist."""
+    if not os.path.isdir(IMPLICIT_DIR):
+        return []
+    return sorted(
+        os.path.join(IMPLICIT_DIR, name)
+        for name in os.listdir(IMPLICIT_DIR)
+        if name.endswith("-requirements.yaml") and os.path.isfile(os.path.join(IMPLICIT_DIR, name))
+    )
+
+
+def implicit_digest(rfc, section, area, subject, quote="", occurrence=1):
+    """Hex SHA-256 digest for an implicit requirement ID (prefix 6+ hex chars used in id).
+
+    - When rfc != "none": sha256(f"{rfc}|{section}|implicit|{subject}|{norm_quote}{extra}")
+    - When rfc == "none": sha256(f"none||implicit|{area}|{subject}{extra}") (hashes stable
+      kebab-case subject key rather than summary so wording edits never change the ID).
+    """
+    extra = f"|#{occurrence}" if occurrence > 1 else ""
+    if rfc == "none":
+        raw = f"none||implicit|{area}|{subject}{extra}"
+    else:
+        norm_quote = re.sub(r"\s+", " ", quote).strip()
+        raw = f"{rfc}|{section}|implicit|{subject}|{norm_quote}{extra}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()

@@ -22,6 +22,10 @@ import org.apache.http.impl.client.DefaultHttpClient
 import spock.lang.Shared
 import spock.lang.Specification
 
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.UnknownHostException
+
 /**
  * Abstract base class for all SCIM 2.0 compliance test specifications.
  * Configures REST Assured with base URI, auth headers, and provides shared helper methods.
@@ -885,5 +889,88 @@ abstract class ScimBaseSpec extends Specification {
 
     protected static String uniq(String prefix = "test") {
         return uniqueTag(prefix)
+    }
+
+    /**
+     * Finds a writable, top-level, single-valued attribute declared with mutability="immutable"
+     * on the User or Group schema (excluding multi-valued Group.members).
+     * Returns [resource: "User"|"Group", endpoint: "/Users"|"/Groups", schema: ..., name: ..., type: ...]
+     * or null if the server declares none.
+     */
+    protected Map findSingleValuedImmutableAttribute(boolean requireOptional = false) {
+        List<Map<String, String>> candidates = [
+            [resource: "User", endpoint: "/Users", schema: USER_SCHEMA],
+            [resource: "Group", endpoint: "/Groups", schema: GROUP_SCHEMA]
+        ]
+        for (Map<String, String> candidate : candidates) {
+            try {
+                Response response = scimRequestQuiet().get("/Schemas/${candidate.schema}")
+                if (response.statusCode() != 200) {
+                    continue
+                }
+                def attributes = response.jsonPath().get("attributes")
+                if (!(attributes instanceof List)) {
+                    continue
+                }
+                for (def attr : attributes) {
+                    if (!(attr instanceof Map)) {
+                        continue
+                    }
+                    String name = attr.name?.toString()?.trim()
+                    if (!name) {
+                        continue
+                    }
+                    String mutability = attr.mutability?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+                    boolean multiValued = asBoolean(attr.multiValued, false)
+                    String type = attr.type?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+                    boolean required = asBoolean(attr.required, false)
+                    if (mutability == "immutable"
+                        && !multiValued
+                        && (type in ["string", "boolean", "integer"])
+                        && (!requireOptional || !required)) {
+                        return [
+                            resource: candidate.resource,
+                            endpoint: candidate.endpoint,
+                            schema  : candidate.schema,
+                            name    : name,
+                            type    : type
+                        ]
+                    }
+                }
+            } catch (Exception ignored) {
+                // Continue probing remaining candidate schemas
+            }
+        }
+        return null
+    }
+
+    /**
+     * Returns true iff the host is loopback, link-local, RFC 1918 site-local,
+     * IPv6 unique-local (fc00::/7), or a local-only hostname (localhost, *.local, *.internal).
+     */
+    protected static boolean isLocalOrPrivateHost(String host) {
+        if (host == null || host.isBlank()) {
+            return false
+        }
+        String h = host.trim()
+        if (h.startsWith("[") && h.endsWith("]")) {
+            h = h.substring(1, h.length() - 1).trim()
+        }
+        if (h.isEmpty()) {
+            return false
+        }
+        h = h.toLowerCase(Locale.ROOT)
+        if (h == "localhost" || h.endsWith(".local") || h.endsWith(".internal")) {
+            return true
+        }
+        try {
+            InetAddress addr = InetAddress.getByName(h)
+            return addr.isLoopbackAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isLinkLocalAddress()
+                || (addr instanceof Inet6Address && ((addr.address[0] & 0xfe) == 0xfc))
+        } catch (UnknownHostException ignored) {
+            return false
+        }
     }
 }

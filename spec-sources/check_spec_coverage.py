@@ -3,14 +3,17 @@
 
 Usage: python3 -I check_spec_coverage.py [RFC numbers, default 7643 7644 9865 9967]
 
-Scans src/main/groovy/.../specs/Rfc<NNNN><Area>Spec.groovy (the new specs; the old A*_*Spec classes
-are ignored). For every feature `def "<id>: ..."` it reads the annotations above it. Checks:
-  * exactly one @SpecRef, with an id that exists in requirements-rfcNNNN.yaml
+Loads both the 4 generated keyword catalogs (src/main/resources/spec/rfcNNNN-requirements.yaml)
+and any curated implicit catalogs (src/main/resources/spec/implicit/*-requirements.yaml).
+Scans src/main/groovy/.../specs/Rfc[0-9]*Spec.groovy and ScimImplicit*Spec.groovy.
+For every feature `def "<id>: ..."` it reads the annotations above it. Checks:
+  * exactly one @SpecRef, with an id that exists in the loaded catalogs
   * the display name starts with that id; no id is used by two features
-  * the feature sits in the class of its requirement's RFC and area
+  * for keyword entries: the feature sits in Rfc<rfc><CamelArea>Spec
+  * for implicit entries: the feature sits in entry["spec_class"]
   * @RequiresCapability equals the requirement's capability (absent = core)
   * every requirement with disposition other than na has exactly one feature; na requirements have none
-Reports how many features are still skeletons (@Ignore) and how many are implemented.
+Reports separate keyword vs implicit totals (implemented vs @Ignore'd skeletons).
 Prints every problem; exit code 1 if any.
 """
 import glob
@@ -22,7 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rfc_config as cfg  # noqa: E402
 from check_requirements import parse  # noqa: E402
 
-RFCS = [a for a in sys.argv[1:] if a.isdigit()] or ["7643", "7644", "9865", "9967"]
+EXPLICIT_RFCS = [a for a in sys.argv[1:] if a.isdigit()]
+RFCS = EXPLICIT_RFCS or ["7643", "7644", "9865", "9967"]
 SPECS = os.path.join(cfg.HERE, "..", "src", "main", "groovy", "de", "palsoftware", "scim", "validator", "specs")
 errors = []
 
@@ -36,10 +40,16 @@ def camel(area):
 
 
 def features(path):
-    """[(display name, [annotation lines])] for every `def "..."()` of a Groovy spec."""
+    """(class_anns, [(display name, [annotation lines])]) for every `def "..."()` of a Groovy spec."""
     lines = open(path, encoding="utf-8").read().split("\n")
+    class_ann = []
     out = []
     for i, l in enumerate(lines):
+        if re.match(r"^\s*(?:public\s+)?class\s+\w+", l):
+            j = i - 1
+            while j >= 0 and (lines[j].strip().startswith("@") or lines[j].strip().startswith("//")):
+                class_ann.append(lines[j].strip())
+                j -= 1
         m = re.match(r'^\s*def\s+"((?:[^"\\]|\\.)*)"\s*\(', l)
         if m:
             ann, j = [], i - 1
@@ -47,21 +57,50 @@ def features(path):
                 ann.append(lines[j].strip())
                 j -= 1
             out.append((m.group(1), ann))
-    return out
+    return class_ann, out
 
 
 def main():
     catalog = {}
     for rfc in RFCS:
         for e in parse(cfg.catalog_path(rfc)):
+            if e["id"] in catalog:
+                err(e["id"], "duplicate id across catalogs")
             catalog[e["id"]] = e
-    used, skeleton, implemented = {}, 0, 0
-    for path in sorted(glob.glob(os.path.join(SPECS, "Rfc[0-9]*Spec.groovy"))):
+
+    for imp_path in cfg.implicit_catalog_paths():
+        for e in parse(imp_path):
+            if EXPLICIT_RFCS and e.get("rfc") not in EXPLICIT_RFCS:
+                continue
+            if e["id"] in catalog:
+                err(e["id"], "duplicate id across catalogs")
+            catalog[e["id"]] = e
+
+    spec_paths = sorted(set(
+        glob.glob(os.path.join(SPECS, "Rfc[0-9]*Spec.groovy"))
+        + ([] if EXPLICIT_RFCS else glob.glob(os.path.join(SPECS, "ScimImplicit*Spec.groovy")))
+    ))
+
+    used = {}
+    kw_impl = kw_skel = imp_impl = imp_skel = 0
+
+    for path in spec_paths:
         cls = os.path.basename(path)[:-len(".groovy")]
-        m = re.fullmatch(r"Rfc(\d+)(\w+)Spec", cls)
-        if not m or m.group(1) not in RFCS:
+        m_rfc = re.fullmatch(r"Rfc(\d+)(\w+)Spec", cls)
+        m_imp = re.fullmatch(r"ScimImplicit(\w+)Spec", cls)
+        if m_rfc:
+            if m_rfc.group(1) not in RFCS:
+                continue
+        elif not m_imp:
             continue
-        for name, ann in features(path):
+
+        class_ann, feats = features(path)
+        class_ignored = any(a.startswith("@Ignore") for a in class_ann)
+        class_caps = [re.match(r'@RequiresCapability\("([^"]*)"', a).group(1)
+                      for a in class_ann if a.startswith("@RequiresCapability(")]
+        class_cap = class_caps[0] if class_caps else None
+
+        for name, ann in feats:
             w = f"{cls}: {name[:50]}"
             refs = [re.match(r'@SpecRef\("([^"]*)"', a).group(1) for a in ann if a.startswith("@SpecRef(")]
             if len(refs) != 1:
@@ -77,24 +116,52 @@ def main():
             if rid in used:
                 err(w, f"{rid} is also used in {used[rid]}")
             used[rid] = cls
-            if cls != f"Rfc{e['rfc']}{camel(e['area'])}Spec":
-                err(w, f"belongs in Rfc{e['rfc']}{camel(e['area'])}Spec (area {e['area']})")
-            caps = [re.match(r'@RequiresCapability\("([^"]*)"', a).group(1) for a in ann if a.startswith("@RequiresCapability(")]
+
+            is_implicit = e.get("kind") == "implicit"
+            if is_implicit:
+                expected_cls = e.get("spec_class")
+                if cls != expected_cls:
+                    err(w, f"belongs in {expected_cls} (implicit spec_class)")
+            else:
+                expected_cls = f"Rfc{e['rfc']}{camel(e['area'])}Spec"
+                if cls != expected_cls:
+                    err(w, f"belongs in {expected_cls} (area {e['area']})")
+
+            caps = [re.match(r'@RequiresCapability\("([^"]*)"', a).group(1)
+                    for a in ann if a.startswith("@RequiresCapability(")]
+            actual_cap = caps[0] if caps else class_cap
             want = None if e["capability"] == "core" else e["capability"]
-            if (caps[0] if caps else None) != want:
-                err(w, f"@RequiresCapability {caps or None} differs from catalog capability {e['capability']!r}")
+            if actual_cap != want:
+                err(w, f"@RequiresCapability {caps or ([class_cap] if class_cap else None)} differs from catalog capability {e['capability']!r}")
             if e["disposition"] == "na":
                 err(w, "requirement is na and must have no feature")
-            if any(a.startswith("@Ignore") for a in ann):
-                skeleton += 1
+            is_skeleton = class_ignored or any(a.startswith("@Ignore") for a in ann)
+            if is_implicit:
+                if is_skeleton:
+                    imp_skel += 1
+                else:
+                    imp_impl += 1
             else:
-                implemented += 1
+                if is_skeleton:
+                    kw_skel += 1
+                else:
+                    kw_impl += 1
+
     for rid, e in catalog.items():
         if e["disposition"] != "na" and rid not in used:
             err(rid, f"no feature (area {e['area']})")
-    todo = sum(1 for e in catalog.values() if e["disposition"] != "na")
-    print(f"RFC {', '.join(RFCS)}: {len(catalog)} requirements ({todo} need a test), {len(used)} features: "
+
+    kw_reqs = [e for e in catalog.values() if e.get("kind") != "implicit"]
+    imp_reqs = [e for e in catalog.values() if e.get("kind") == "implicit"]
+    kw_todo = sum(1 for e in kw_reqs if e["disposition"] != "na")
+    imp_todo = sum(1 for e in imp_reqs if e["disposition"] != "na")
+    implemented = kw_impl + imp_impl
+    skeleton = kw_skel + imp_skel
+
+    print(f"RFC {', '.join(RFCS)}: {len(catalog)} requirements ({kw_todo + imp_todo} need a test), {len(used)} features: "
           f"{implemented} implemented, {skeleton} skeletons")
+    print(f"  keyword:  {len(kw_reqs)} requirements ({kw_todo} need a test), {kw_impl} implemented, {kw_skel} skeletons")
+    print(f"  implicit: {len(imp_reqs)} requirements ({imp_todo} need a test), {imp_impl} implemented, {imp_skel} skeletons")
     for x in errors:
         print("  PROBLEM", x)
     print("OK" if not errors else f"{len(errors)} problem(s)")
