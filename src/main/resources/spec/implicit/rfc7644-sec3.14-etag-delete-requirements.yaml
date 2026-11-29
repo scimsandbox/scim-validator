@@ -1,0 +1,19 @@
+# Curated implicit requirements for RFC 7644 §3.14 / §3.12 Table 8 ETag If-Match enforcement on DELETE
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7644-3.12-imp-333067
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.12"
+  subject: "412"
+  level: "MUST"
+  polarity: "positive"
+  quote: "Failed to update. Resource has changed on the server."
+  lines: [3776, 3778]
+  in_table: true
+  summary: "When ETag versioning is supported, DELETE requests with a stale If-Match header must be rejected with HTTP 412 (Precondition Failed) and a SCIM Error body while preserving the resource, and DELETE with the current ETag must succeed with HTTP 204."
+  rationale: "RFC 7644 §3.12 Table 8 normatively defines HTTP 412 (Precondition Failed) with applicability 'PUT, PATCH, DELETE' ('Failed to update. Resource has changed on the server.') in declarative table prose without an upper-case RFC 2119 keyword; RFC 7644 §3.14 mentions If-Match for PUT and PATCH in prose while Table 8 and RFC 7232 §3.1 require If-Match precondition enforcement on DELETE as well."
+  area: "versioning"
+  capability: "etag"
+  disposition: "optional"
+  spec_class: "Rfc7644VersioningImplicitSpec"
