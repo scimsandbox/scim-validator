@@ -1,0 +1,34 @@
+# Curated implicit requirements for RFC 7643 §4.2 ("Group" Resource Schema) and §4.3 (Enterprise User Schema Extension)
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7643-4.2-imp-aace92
+  kind: "implicit"
+  rfc: "7643"
+  section: "4.2"
+  subject: "group-schema"
+  level: "MUST"
+  polarity: "positive"
+  quote: "SCIM provides a schema for representing groups, identified using the following schema URI: \"urn:ietf:params:scim:schemas:core:2.0:Group\"."
+  lines: [1385, 1386]
+  summary: "The core Group schema (urn:ietf:params:scim:schemas:core:2.0:Group) must declare displayName as a singular string, and when optional members is declared it must have type='complex' and multiValued=true with any declared sub-attributes matching their normative SCIM types (value='string', $ref='reference', type='string', display='string') and multiValued=false (honoring §2.2 defaults)."
+  rationale: "RFC 7643 §4.2 defines the Group schema URI, singular string displayName, and multi-valued complex members attribute with its sub-attribute data types via declarative prose without upper-case RFC 2119 keywords. Characteristic rules already owned by keyword entries (displayName REQUIRED in RFC7643-4.2-36465a and members sub-attribute immutability in RFC7643-4.2-7e6adc) are intentionally not duplicated here."
+  area: "schema-conformance"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643GroupEnterpriseSchemaImplicitSpec"
+
+- id: RFC7643-4.3-imp-13ab8c
+  kind: "implicit"
+  rfc: "7643"
+  section: "4.3"
+  subject: "enterprise-user-schema"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The enterprise User extension is identified using the following schema URI: \"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User\". The following singular attributes are defined:"
+  lines: [1432, 1436]
+  summary: "In the Enterprise User schema extension (urn:ietf:params:scim:schemas:extension:enterprise:2.0:User), every declared attribute among employeeNumber, costCenter, organization, division, and department must have effective type='string' and multiValued=false, declared manager must have type='complex' and multiValued=false with declared sub-attributes matching value='string', $ref='reference', displayName='string' (all multiValued=false), and every declared writable string attribute must round-trip accurately via POST /Users and GET /Users/{id}."
+  rationale: "RFC 7643 §4.3 defines the Enterprise User extension URI and the singular data types of employeeNumber, costCenter, organization, division, department, and manager sub-attributes via declarative prose without upper-case RFC 2119 keywords, without mandating §8.7.1-only mutability or returned values. The manager.displayName readOnly rule is intentionally owned by RFC7643-4.3-5afea2 and not duplicated here."
+  area: "schema-conformance"
+  capability: "enterprise"
+  disposition: "optional"
+  spec_class: "Rfc7643GroupEnterpriseSchemaImplicitSpec"

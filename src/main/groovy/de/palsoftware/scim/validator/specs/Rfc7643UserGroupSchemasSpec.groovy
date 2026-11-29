@@ -708,9 +708,12 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     @SpecRef("RFC7643-4.2-7e6adc")
     def "RFC7643-4.2-7e6adc: members: While values MAY be added or removed, sub-attributes of members are 'immutable'."() {
         given:
+        Map members = attrOf(schemaById(GROUP_SCHEMA), "members")
+        if (members == null) {
+            throw new TestAbortedException("Group schema does not declare optional members attribute")
+        }
         def u1 = mustCreateUser()
         def u2 = mustCreateUser()
-        Map members = attrOf(schemaById(GROUP_SCHEMA), "members")
         def group = createGroup("rfc7643ug_grp_${uniq()}", [u1.id])
         assert group.statusCode() == 201 : "RFC 7643 4.2: POST /Groups must return 201 but was ${group.statusCode()}"
         String groupId = group.jsonPath().getString("id")
@@ -724,8 +727,17 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
                 members: [[value: u2.id]]])).put("/Groups/${groupId}")
         List afterRemove = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
 
-        then: "values can be added and removed while member sub-attributes are declared immutable"
-        assert members.subAttributes.find { it.name == "value" }.mutability == "immutable" : "RFC 7643 4.2: members.value must be immutable"
+        then: "values can be added and removed while declared member sub-attributes are immutable"
+        (members.subAttributes as List<Map> ?: []).each { Map sub ->
+            String subName = sub.name?.toString()?.toLowerCase(Locale.ROOT)
+            if (subName in ["value", '$ref', "type"]) {
+                assert sub.mutability == "immutable" :
+                    "RFC 7643 4.2: members.${sub.name} must declare mutability='immutable' but was '${sub.mutability}'"
+            } else if (subName == "display") {
+                assert sub.mutability in ["immutable", "readOnly"] :
+                    "RFC 7643 4.2: members.${sub.name} must declare mutability in ['immutable', 'readOnly'] but was '${sub.mutability}'"
+            }
+        }
         assert added.statusCode() == 200 : "RFC 7643 4.2: adding a member must return 200 but was ${added.statusCode()}"
         assert (afterAdd as Set) == ([u1.id, u2.id] as Set) : "RFC 7643 4.2: members may be added, got ${afterAdd}"
         assert removed.statusCode() == 200 : "RFC 7643 4.2: removing a member must return 200 but was ${removed.statusCode()}"
@@ -738,7 +750,10 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     def "RFC7643-4.2-221a0c: members: Service providers MAY require clients to provide a non-empty value by setting the 'required'..."() {
         given:
         Map members = attrOf(schemaById(GROUP_SCHEMA), "members")
-        assert members != null && members.subAttributes instanceof List : "RFC 7643 4.2: Group schema must define members.subAttributes"
+        if (members == null) {
+            throw new TestAbortedException("Group schema does not declare optional members attribute")
+        }
+        assert members.subAttributes instanceof List : "RFC 7643 4.2: Group schema must define members.subAttributes when members is declared"
         List<String> required = members.subAttributes.findAll { it.required == true }.collect { it.name }
 
         expect: "if the schema declares a required sub-attribute on members, omitting it is rejected with 400; otherwise all sub-attributes have valid boolean required flags"
@@ -794,21 +809,34 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     def "RFC7643-4.3-5afea2: manager.displayName: This attribute is OPTIONAL, and mutability is 'readOnly'."() {
         given:
         Map extension = schemaById(ENTERPRISE_USER_SCHEMA)
-        Map displayNameAttr = attrOf(extension, "manager")?.subAttributes?.find { it.name == "displayName" }
+        Map managerAttr = attrOf(extension, "manager")
+        if (managerAttr == null) {
+            throw new TestAbortedException("Enterprise schema does not declare optional manager attribute")
+        }
+        Map displayNameAttr = (managerAttr.subAttributes as List<Map> ?: []).find {
+            it.name?.toString()?.equalsIgnoreCase("displayName")
+        }
         String bogus = "Bogus ${uniq()}"
 
         when: "a User is created whose manager.displayName is set by the client"
         def manager = mustCreateUser()
         def resp = postUser([schemas: [USER_SCHEMA, ENTERPRISE_USER_SCHEMA],
                 (ENTERPRISE_USER_SCHEMA): [manager: [value: manager.id, displayName: bogus]]])
-        assert resp.statusCode() == 201 : "RFC 7643 4.3: POST must return 201 but was ${resp.statusCode()}"
-        Map fetched = fetchUser(resp.jsonPath().getString("id"))
 
-        then: "manager.displayName is readOnly and a client supplied value is not stored"
-        assert displayNameAttr != null : "RFC 7643 4.3: the enterprise schema must define manager.displayName"
-        assert displayNameAttr.mutability == "readOnly" : "RFC 7643 4.3: manager.displayName mutability must be readOnly but was ${displayNameAttr.mutability}"
-        assert displayNameAttr.required != true : "RFC 7643 4.3: manager.displayName is OPTIONAL"
-        assert fetched[ENTERPRISE_USER_SCHEMA]?.manager?.displayName != bogus : "RFC 7643 4.3: readOnly manager.displayName must not take the client supplied value '${bogus}'"
+        then: "manager.displayName is optional and readOnly, and a client supplied value is not stored"
+        if (displayNameAttr != null) {
+            assert displayNameAttr.mutability == "readOnly" : "RFC 7643 4.3: manager.displayName mutability must be readOnly but was ${displayNameAttr.mutability}"
+            assert displayNameAttr.required != true : "RFC 7643 4.3: manager.displayName is OPTIONAL"
+            assert resp.statusCode() == 201 : "RFC 7643 4.3: POST must return 201 but was ${resp.statusCode()}"
+            Map fetched = fetchUser(resp.jsonPath().getString("id"))
+            assert fetched[ENTERPRISE_USER_SCHEMA]?.manager?.displayName != bogus : "RFC 7643 4.3: readOnly manager.displayName must not take the client supplied value '${bogus}'"
+        } else {
+            assert resp.statusCode() in [201, 400] : "RFC 7643 4.3: POST with undeclared optional manager.displayName must return 201 or 400 but was ${resp.statusCode()}"
+            if (resp.statusCode() == 201) {
+                Map fetched = fetchUser(resp.jsonPath().getString("id"))
+                assert fetched[ENTERPRISE_USER_SCHEMA]?.manager?.displayName != bogus : "RFC 7643 4.3: manager.displayName must not take the client supplied value '${bogus}'"
+            }
+        }
     }
 
 

@@ -5,10 +5,10 @@
 
 ### Coverage Summary
 
-- **Total Requirements Tracked**: 555 (550 keyword, 5 implicit)
-- **Features**: 450 (450 implemented, 0 still @Ignore'd skeletons)
-- **Mandatory (`tested`)**: 179 (179 implemented, 0 skeletons)
-- **Optional (`optional`)**: 271 (271 implemented, 0 skeletons)
+- **Total Requirements Tracked**: 557 (550 keyword, 7 implicit)
+- **Features**: 452 (452 implemented, 0 still @Ignore'd skeletons)
+- **Mandatory (`tested`)**: 180 (180 implemented, 0 skeletons)
+- **Optional (`optional`)**: 272 (272 implemented, 0 skeletons)
 - **N/A (`na`)**: 105
 - **Unassigned (`unassigned`)**: 0
 - **Gap (`gap`)**: 0
@@ -18,13 +18,13 @@
 | Kind | Requirements | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | keyword | 550 | 175 | 270 | 105 | 445 | 0 | 0 |
-| implicit | 5 | 4 | 1 | 0 | 5 | 0 | 0 |
+| implicit | 7 | 5 | 2 | 0 | 7 | 0 | 0 |
 
 ### By RFC
 
 | RFC | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons | Unassigned |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 7643 | 200 | 195 | 5 | 110 | 62 | 28 | 172 | 0 | 0 |
+| 7643 | 202 | 195 | 7 | 111 | 63 | 28 | 174 | 0 | 0 |
 | 7644 | 275 | 275 | 0 | 67 | 150 | 58 | 217 | 0 | 0 |
 | 9865 | 31 | 31 | 0 | 0 | 24 | 7 | 24 | 0 | 0 |
 | 9967 | 49 | 49 | 0 | 2 | 35 | 12 | 37 | 0 | 0 |
@@ -33,7 +33,7 @@
 
 | Level | Requirements | Keyword | Implicit | Mandatory (tested) | Optional (optional) | N/A | Implemented | Skeletons |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| MUST | 305 | 300 | 5 | 148 | 115 | 42 | 263 | 0 |
+| MUST | 307 | 300 | 7 | 149 | 116 | 42 | 265 | 0 |
 | SHOULD | 72 | 72 | 0 | 31 | 9 | 32 | 40 | 0 |
 | MAY | 178 | 178 | 0 | 0 | 147 | 31 | 147 | 0 |
 
@@ -44,9 +44,9 @@
 | async | 40 | 40 | 0 | 0 | 35 | 5 | 35 | 0 |
 | bulk | 30 | 30 | 0 | 0 | 29 | 1 | 29 | 0 |
 | changePassword | 7 | 7 | 0 | 0 | 3 | 4 | 3 | 0 |
-| core | 355 | 350 | 5 | 179 | 90 | 86 | 269 | 0 |
+| core | 356 | 350 | 6 | 180 | 90 | 86 | 270 | 0 |
 | cursorPagination | 31 | 31 | 0 | 0 | 24 | 7 | 24 | 0 |
-| enterprise | 3 | 3 | 0 | 0 | 3 | 0 | 3 | 0 |
+| enterprise | 4 | 3 | 1 | 0 | 4 | 0 | 4 | 0 |
 | etag | 5 | 5 | 0 | 0 | 5 | 0 | 5 | 0 |
 | filter | 25 | 25 | 0 | 0 | 25 | 0 | 25 | 0 |
 | patch | 37 | 37 | 0 | 0 | 36 | 1 | 36 | 0 |
@@ -166,10 +166,10 @@
 | RFC7643-4.1.2-80b979 | keyword | 7643 | [4.1.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.1.2) | user-group-schemas | MUST | core | tested | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:672](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L672) | A single value of the "x509Certificates" multi-valued attribute MUST NOT contain multiple certificates and so does not contain the encoding "SEQUENCE OF Certificate" in any guise. |
 | RFC7643-4.2-36465a | keyword | 7643 | [4.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.2) | user-group-schemas | MUST | core | tested | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:689](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L689) | In the "Group" resource schema, the "displayName" attribute (a human-readable name for the Group) is REQUIRED. |
 | RFC7643-4.2-7e6adc | keyword | 7643 | [4.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.2) | user-group-schemas | MAY | core | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:708](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L708) | In the "Group" resource schema, while values of the "members" attribute (a list of members of the Group) MAY be added or removed, the sub-attributes of "members" are "immutable". |
-| RFC7643-4.2-221a0c | keyword | 7643 | [4.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.2) | user-group-schemas | MAY | core | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:737](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L737) | Service providers MAY require clients to provide a non-empty value for the Group "members" attribute by setting the "required" attribute characteristic of a sub-attribute of "members" in the "Group" resource schema. |
-| RFC7643-4.3-fcc0dc | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | SHOULD | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:760](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L760) | In the Enterprise User schema extension, the "manager.value" sub-attribute (the "id" of the SCIM resource representing the user's manager) is RECOMMENDED. |
-| RFC7643-4.3-aa60b9 | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | SHOULD | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:775](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L775) | In the Enterprise User schema extension, the "manager.$ref" sub-attribute (the URI of the SCIM resource representing the user's manager) is RECOMMENDED. |
-| RFC7643-4.3-5afea2 | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | MAY | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:792](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L792) | In the Enterprise User schema extension, the "manager.displayName" sub-attribute (the displayName of the user's manager) is OPTIONAL and has a mutability of "readOnly". |
+| RFC7643-4.2-221a0c | keyword | 7643 | [4.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.2) | user-group-schemas | MAY | core | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:749](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L749) | Service providers MAY require clients to provide a non-empty value for the Group "members" attribute by setting the "required" attribute characteristic of a sub-attribute of "members" in the "Group" resource schema. |
+| RFC7643-4.3-fcc0dc | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | SHOULD | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:775](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L775) | In the Enterprise User schema extension, the "manager.value" sub-attribute (the "id" of the SCIM resource representing the user's manager) is RECOMMENDED. |
+| RFC7643-4.3-aa60b9 | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | SHOULD | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:790](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L790) | In the Enterprise User schema extension, the "manager.$ref" sub-attribute (the URI of the SCIM resource representing the user's manager) is RECOMMENDED. |
+| RFC7643-4.3-5afea2 | keyword | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | user-group-schemas | MAY | enterprise | optional | Implemented | [Rfc7643UserGroupSchemasSpec.groovy:807](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserGroupSchemasSpec.groovy#L807) | In the Enterprise User schema extension, the "manager.displayName" sub-attribute (the displayName of the user's manager) is OPTIONAL and has a mutability of "readOnly". |
 | RFC7643-5-77ab3c | keyword | 7643 | [5](https://www.rfc-editor.org/rfc/rfc7643#section-5) | service-provider-config | MAY | core | optional | Implemented | [Rfc7643ServiceProviderConfigSpec.groovy:21](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643ServiceProviderConfigSpec.groovy#L21) | In the Service Provider Configuration schema, the "documentationUri" attribute (an HTTP-addressable URL pointing to the service provider's human-consumable help documentation) is OPTIONAL. |
 | RFC7643-5-9b14e3 | keyword | 7643 | [5](https://www.rfc-editor.org/rfc/rfc7643#section-5) | service-provider-config | MUST | core | tested | Implemented | [Rfc7643ServiceProviderConfigSpec.groovy:32](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643ServiceProviderConfigSpec.groovy#L32) | In the Service Provider Configuration schema, the "patch" complex attribute (which specifies PATCH configuration options) is REQUIRED. |
 | RFC7643-5-4938d6 | keyword | 7643 | [5](https://www.rfc-editor.org/rfc/rfc7643#section-5) | service-provider-config | MUST | core | tested | Implemented | [Rfc7643ServiceProviderConfigSpec.groovy:42](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643ServiceProviderConfigSpec.groovy#L42) | In the Service Provider Configuration schema, the "patch.supported" Boolean sub-attribute (specifying whether or not the PATCH operation is supported) is REQUIRED. |
@@ -612,3 +612,5 @@
 | RFC7643-7-imp-9a1eb1 | implicit | 7643 | [7](https://www.rfc-editor.org/rfc/rfc7643#section-7) | schema-definition | MUST | core | optional | Implemented | [Rfc7643SchemaCharacteristicsImplicitSpec.groovy:176](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643SchemaCharacteristicsImplicitSpec.groovy#L176) | Attributes declared with returned='request' must be echoed in POST/PUT/PATCH responses when specified by the client, omitted from default GET responses, and included when requested via the 'attributes' query parameter. |
 | RFC7643-4.1-imp-596ef2 | implicit | 7643 | [4.1](https://www.rfc-editor.org/rfc/rfc7643#section-4.1) | schema-conformance | MUST | core | tested | Implemented | [Rfc7643UserSchemaImplicitSpec.groovy:52](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserSchemaImplicitSpec.groovy#L52) | The core User schema must declare userName as a singular string, any other declared §4.1.1 singular attributes and name sub-attributes must match their normative SCIM data types and multiValued=false (honoring §2.2 defaults), and declared writable singular attributes among userType, preferredLanguage, timezone, profileUrl, title, and active must round-trip via POST and GET. |
 | RFC7643-4.1.2-imp-cf40b1 | implicit | 7643 | [4.1.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.1.2) | schema-conformance | MUST | core | tested | Implemented | [Rfc7643UserSchemaImplicitSpec.groovy:142](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643UserSchemaImplicitSpec.groovy#L142) | Every declared §4.1.2 User multi-valued attribute (emails, phoneNumbers, ims, photos, addresses, groups, entitlements, roles, x509Certificates) must have type='complex' and multiValued=true with declared sub-attributes matching their normative SCIM types and multiValued=false (honoring §2.2 defaults), and declared writable entitlements and roles must round-trip via POST and GET. |
+| RFC7643-4.2-imp-aace92 | implicit | 7643 | [4.2](https://www.rfc-editor.org/rfc/rfc7643#section-4.2) | schema-conformance | MUST | core | tested | Implemented | [Rfc7643GroupEnterpriseSchemaImplicitSpec.groovy:44](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643GroupEnterpriseSchemaImplicitSpec.groovy#L44) | The core Group schema (urn:ietf:params:scim:schemas:core:2.0:Group) must declare displayName as a singular string, and when optional members is declared it must have type='complex' and multiValued=true with any declared sub-attributes matching their normative SCIM types (value='string', $ref='reference', type='string', display='string') and multiValued=false (honoring §2.2 defaults). |
+| RFC7643-4.3-imp-13ab8c | implicit | 7643 | [4.3](https://www.rfc-editor.org/rfc/rfc7643#section-4.3) | schema-conformance | MUST | enterprise | optional | Implemented | [Rfc7643GroupEnterpriseSchemaImplicitSpec.groovy:73](../src/main/groovy/de/palsoftware/scim/validator/specs/Rfc7643GroupEnterpriseSchemaImplicitSpec.groovy#L73) | In the Enterprise User schema extension (urn:ietf:params:scim:schemas:extension:enterprise:2.0:User), every declared attribute among employeeNumber, costCenter, organization, division, and department must have effective type='string' and multiValued=false, declared manager must have type='complex' and multiValued=false with declared sub-attributes matching value='string', $ref='reference', displayName='string' (all multiValued=false), and every declared writable string attribute must round-trip accurately via POST /Users and GET /Users/{id}. |
