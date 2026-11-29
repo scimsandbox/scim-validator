@@ -3880,8 +3880,7 @@
   record: 256
   area: "security"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-7.2-b2c3cc
   rfc: "7644"
@@ -3896,8 +3895,7 @@
   record: 257
   area: "security"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-7.2-ae1794
   rfc: "7644"
@@ -3976,8 +3974,7 @@
   record: 262
   area: "security"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-7.4-66599e
   rfc: "7644"
@@ -4088,8 +4085,7 @@
   record: 269
   area: "security"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-7.6-5c616c
   rfc: "7644"
