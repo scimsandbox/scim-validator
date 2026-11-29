@@ -79,6 +79,9 @@ class Rfc7644VersioningSpec extends ScimBaseSpec {
         assert r.statusCode() >= 400 && r.statusCode() < 500 :
             "RFC 7644 3.13: a request for the unsupported version v99 MUST be rejected but status was ${r.statusCode()}: ${r.asString()?.take(200)}"
         assertScimError(r, r.statusCode())
+        if (r.statusCode() == 400) {
+            assertOptionalScimType(r, "invalidVers")
+        }
     }
 
     // RFC 7644 section 3.13 (SCIM Protocol Versioning), SHOULD, lines 3954-3956
