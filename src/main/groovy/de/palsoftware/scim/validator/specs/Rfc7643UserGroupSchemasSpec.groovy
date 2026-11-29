@@ -39,12 +39,18 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     def "RFC7643-4.1.1-da9770: userName: This identifier MUST be unique across the service provider's entire set of Users."() {
         given:
         String userName = "rfc7643ug_uniq_${uniq()}"
+        Map userSchema = schemaById(USER_SCHEMA)
+        Map userNameAttr = attrOf(userSchema, "userName")
 
         when: "two Users with the same userName are created"
         def first = postUser([userName: userName])
         def second = postUser([userName: userName])
 
-        then: "the second one is rejected with 409 uniqueness"
+        then: "userName declares server/global uniqueness in /Schemas and the duplicate POST is rejected with 409 uniqueness"
+        assert userNameAttr != null : "RFC 7643 4.1.1: the User schema must define userName"
+        String effectiveUniqueness = userNameAttr.containsKey("uniqueness") ? (userNameAttr.uniqueness as String) : "none"
+        assert effectiveUniqueness in ["server", "global"] :
+            "RFC 7643 4.1.1: userName effective uniqueness in /Schemas must be 'server' or 'global' but was '${effectiveUniqueness}'"
         assert first.statusCode() == 201 : "RFC 7643 4.1.1: first POST must return 201 but was ${first.statusCode()}"
         assert second.statusCode() == 409 : "RFC 7643 4.1.1: userName MUST be unique, duplicate POST must return 409 but was ${second.statusCode()}"
         assertScimType(second, "uniqueness")
@@ -57,6 +63,8 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         given:
         String suffix = uniq()
         String userName = "Rfc7643UG_Case_${suffix}"
+        Map userSchema = schemaById(USER_SCHEMA)
+        Map userNameAttr = attrOf(userSchema, "userName")
 
         when: "a User without userName, a User and a case-variant duplicate are submitted, then the User is looked up with a different case"
         def missing = postResource("/Users", [schemas: [USER_SCHEMA]])
@@ -64,7 +72,13 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         def variant = postUser([userName: userName.toLowerCase()])
         def lookup = scimRequest().queryParam("filter", "userName eq \"${userName.toUpperCase()}\"").get("/Users")
 
-        then: "userName is required and compared case-insensitively"
+        then: "userName is declared required and case-insensitive in /Schemas and enforced case-insensitively at runtime"
+        assert userNameAttr != null : "RFC 7643 4.1.1: the User schema must define userName"
+        assert userNameAttr.required == true :
+            "RFC 7643 4.1.1: userName in /Schemas must declare required=true but was ${userNameAttr.required}"
+        def effectiveCaseExact = userNameAttr.containsKey("caseExact") ? userNameAttr.caseExact : false
+        assert effectiveCaseExact == false :
+            "RFC 7643 4.1.1: userName in /Schemas must have effective caseExact=false (case insensitive) but was ${userNameAttr.caseExact}"
         assert missing.statusCode() == 400 : "RFC 7643 4.1.1: userName is REQUIRED, POST without it must return 400 but was ${missing.statusCode()}"
         assert first.statusCode() == 201 : "RFC 7643 4.1.1: POST must return 201 but was ${first.statusCode()}"
         assert variant.statusCode() == 409 : "RFC 7643 4.1.1: userName is case insensitive, a case-variant duplicate must return 409 but was ${variant.statusCode()}"
@@ -604,6 +618,8 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     @SpecRef("RFC7643-4.1.2-1c156a")
     def "RFC7643-4.1.2-1c156a: groups: Since this attribute has a mutability of 'readOnly', group membership changes MUST be applied via..."() {
         given:
+        Map userSchema = schemaById(USER_SCHEMA)
+        Map groupsAttr = attrOf(userSchema, "groups")
         def user = mustCreateUser()
         def other = mustCreateUser()
         def group = createGroup("rfc7643ug_grp_${uniq()}", [other.id])
@@ -619,7 +635,15 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
                 members: [[value: other.id], [value: user.id]]])).put("/Groups/${groupId}")
         List afterGroupUser = fetchUser(user.id).groups?.collect { it.value } ?: []
 
-        then: "the User resource cannot change membership, the Group resource can"
+        then: "groups declares mutability='readOnly' in /Schemas when present, the User resource cannot change membership, and the Group resource can"
+        if (groupsAttr != null) {
+            assert groupsAttr.mutability == "readOnly" :
+                "RFC 7643 4.1.2: User.groups in /Schemas must declare mutability='readOnly' but was '${groupsAttr.mutability}'"
+            (groupsAttr.subAttributes as List<Map> ?: []).each { Map sub ->
+                assert sub.mutability == null || sub.mutability == "readOnly" :
+                    "RFC 7643 4.1.2: User.groups.${sub.name} in /Schemas must omit mutability or declare 'readOnly' but was '${sub.mutability}'"
+            }
+        }
         assert !afterPutUser.contains(groupId) : "RFC 7643 4.1.2: groups is readOnly, PUT /Users (status ${put.statusCode()}) must not add the User to the Group"
         assert !afterPutGroup.contains(user.id) : "RFC 7643 4.1.2: groups is readOnly, PUT /Users must not add the User to the Group's members"
         assert viaGroup.statusCode() == 200 : "RFC 7643 4.1.2: PUT /Groups must return 200 but was ${viaGroup.statusCode()}"
