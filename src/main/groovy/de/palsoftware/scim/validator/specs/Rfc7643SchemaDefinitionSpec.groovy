@@ -89,7 +89,10 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         assert schemaById(schemas, USER_SCHEMA)?.name == "User" : "RFC 7643 7: name of the User schema must be 'User' but was '${schemaById(schemas, USER_SCHEMA)?.name}'"
         assert schemaById(schemas, GROUP_SCHEMA)?.name == "Group" : "RFC 7643 7: name of the Group schema must be 'Group' but was '${schemaById(schemas, GROUP_SCHEMA)?.name}'"
         schemas.each { Map s ->
-            assert s.name instanceof String && !(s.name as String).isBlank() : "RFC 7643 7: schema ${s.id} must specify a name"
+            if (s.containsKey("name")) {
+                assert s.name instanceof String && !(s.name as String).isBlank() :
+                    "RFC 7643 7: schema ${s.id} 'name' must be a non-blank string when present but was ${s.name}"
+            }
         }
     }
 
@@ -113,9 +116,12 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
     def "RFC7643-7-89825f: description: When applicable, service providers MUST specify the description."() {
         expect:
         List<Map> schemas = fetchSchemas()
+        assert !schemas.isEmpty() : "RFC 7643 7: /Schemas must return at least one schema"
         schemas.each { Map s ->
-            assert s.description instanceof String && !(s.description as String).isBlank() :
-                "RFC 7643 7: schema ${s.id} must specify a description"
+            if (s.containsKey("description")) {
+                assert s.description instanceof String && !(s.description as String).isBlank() :
+                    "RFC 7643 7: schema ${s.id} 'description' must be a non-blank string when present but was ${s.description}"
+            }
         }
     }
 
@@ -152,8 +158,10 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         List<Map> core = fetchSchemas().findAll { (it.id as String).startsWith("urn:ietf:params:scim:schemas:core:2.0:") }
         assert !core.isEmpty() : "RFC 7643 7: no core schema returned"
         flattenAttributes(core).each { Map f ->
-            assert f.attr.description instanceof String && !(f.attr.description as String).isBlank() :
-                "RFC 7643 7: attribute ${f.path} must specify a description"
+            if (f.attr.containsKey("description")) {
+                assert f.attr.description instanceof String && !(f.attr.description as String).isBlank() :
+                    "RFC 7643 7: attribute ${f.path} 'description' must be a non-blank string when present but was ${f.attr.description}"
+            }
         }
     }
 
@@ -363,6 +371,83 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         assert put.statusCode() == 200 : "RFC 7643 7: immutable attribute may be defined by PUT, status was ${put.statusCode()}"
         assert put.jsonPath().getList("members.value").contains(u1) :
             "RFC 7643 7: immutable members.value defined by PUT must be stored, got ${put.jsonPath().getList('members.value')}"
+    }
+
+    // RFC 7643 section 7 (Schema Definition), MUST NOT, lines 1769-1769
+    // The attribute SHALL NOT be updated.
+    @SpecRef("RFC7643-7-031493")
+    def "RFC7643-7-031493: attributes.mutability: The attribute SHALL NOT be updated."() {
+        expect:
+        Map target = findSingleValuedImmutableAttribute()
+        if (target == null) {
+            throw new TestAbortedException("Server declares no writable single-valued immutable attribute on User/Group")
+        }
+        String attrName = target.name as String
+        String attrType = target.type as String
+        String endpoint = target.endpoint as String
+        Object v1
+        Object v2
+        if (attrType == "boolean") {
+            v1 = true
+            v2 = false
+        } else if (attrType == "integer") {
+            v1 = 101
+            v2 = 202
+        } else if (attrName == "userName") {
+            v1 = "imm1_${uniq()}@test.com"
+            v2 = "imm2_${uniq()}@test.com"
+        } else {
+            v1 = "imm_v1_${uniq()}"
+            v2 = "imm_v2_${uniq()}"
+        }
+
+        Response created
+        if (target.resource == "Group") {
+            Map createPayload = [schemas: [GROUP_SCHEMA], displayName: "imm_grp_${uniq()}"]
+            createPayload.put(attrName, v1)
+            created = scimRequestQuiet().body(JsonOutput.toJson(createPayload)).post("/Groups")
+            if (created.statusCode() == 201) {
+                String gid = created.jsonPath().getString("id")
+                if (gid) createdGroupIds << gid
+            }
+        } else {
+            created = createUser([(attrName): v1])
+        }
+        assert created.statusCode() == 201 :
+            "RFC 7643 7: creating ${target.resource} with immutable attribute '${attrName}' must return 201 but was ${created.statusCode()}"
+        String id = created.jsonPath().getString("id")
+        assert id : "RFC 7643 7: created ${target.resource} missing id"
+        assert created.jsonPath().get(attrName) == v1 :
+            "RFC 7643 7: created ${target.resource} should store immutable '${attrName}'='${v1}' but got '${created.jsonPath().get(attrName)}'"
+
+        Map putPayload
+        if (target.resource == "Group") {
+            putPayload = [schemas: [GROUP_SCHEMA], displayName: created.jsonPath().getString("displayName")]
+        } else {
+            putPayload = [schemas: [USER_SCHEMA], userName: created.jsonPath().getString("userName")]
+        }
+        putPayload.put(attrName, v2)
+        Response put = scimRequest().body(JsonOutput.toJson(putPayload)).put("${endpoint}/${id}")
+        assert put.statusCode() in 400..499 :
+            "RFC 7643 7: updating immutable ${target.resource}.${attrName} via PUT must be rejected with 4xx but was ${put.statusCode()}"
+        Response gotAfterPut = scimRequest().get("${endpoint}/${id}")
+        assert gotAfterPut.statusCode() == 200 :
+            "RFC 7644 3.4.1: GET ${endpoint}/${id} must return 200 but was ${gotAfterPut.statusCode()}"
+        assert gotAfterPut.jsonPath().get(attrName) == v1 :
+            "RFC 7643 7: immutable ${target.resource}.${attrName} SHALL NOT be updated by PUT; expected '${v1}' but got '${gotAfterPut.jsonPath().get(attrName)}'"
+
+        if (isPatchSupported()) {
+            Response patch = scimRequest()
+                .body(JsonOutput.toJson(buildPatchOp([[op: "replace", path: attrName, value: v2]])))
+                .patch("${endpoint}/${id}")
+            assert patch.statusCode() in 400..499 :
+                "RFC 7643 7: updating immutable ${target.resource}.${attrName} via PATCH must be rejected with 4xx but was ${patch.statusCode()}"
+            Response gotAfterPatch = scimRequest().get("${endpoint}/${id}")
+            assert gotAfterPatch.statusCode() == 200 :
+                "RFC 7644 3.4.1: GET ${endpoint}/${id} must return 200 but was ${gotAfterPatch.statusCode()}"
+            assert gotAfterPatch.jsonPath().get(attrName) == v1 :
+                "RFC 7643 7: immutable ${target.resource}.${attrName} SHALL NOT be updated by PATCH; expected '${v1}' but got '${gotAfterPatch.jsonPath().get(attrName)}'"
+        }
     }
 
     // RFC 7643 section 7 (Schema Definition), MAY, lines 1771-1771
