@@ -5,11 +5,11 @@ import org.junit.platform.suite.api.SelectPackages
 import org.junit.platform.suite.api.Suite
 
 /**
- * Selects the generated requirement specs (one class per RFC and area,
- * {@code Rfc<NNNN><Area>Spec}) in the specs package.
+ * Selects the requirement specs ({@code Rfc<NNNN><Area>Spec}, {@code Rfc<NNNN><Area>ImplicitSpec},
+ * and {@code ScimImplicit<Area>Spec}) in the specs package.
  */
 @Suite
 @SelectPackages("de.palsoftware.scim.validator.specs")
-@IncludeClassNamePatterns(".*Rfc\\d+\\w*Spec")
+@IncludeClassNamePatterns(".*(Rfc\\d+\\w*|ScimImplicit\\w*)Spec")
 class ScimValidatorSuite {
 }
