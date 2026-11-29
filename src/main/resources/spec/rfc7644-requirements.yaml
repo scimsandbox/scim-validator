@@ -2134,8 +2134,7 @@
   record: 141
   area: "patch"
   capability: "patch"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-3.5.2-5a70a0
   rfc: "7644"
