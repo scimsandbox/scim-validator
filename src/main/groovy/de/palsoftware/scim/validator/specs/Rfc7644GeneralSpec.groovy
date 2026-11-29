@@ -38,6 +38,28 @@ class Rfc7644GeneralSpec extends ScimBaseSpec {
         assert response.jsonPath().getString("Resources[0].userName") == userName
     }
 
+    // RFC 7644 section 1.3 (Definitions), MUST NOT, lines 201-203
+    // The Base URI MUST NOT contain a query string,
+    @SpecRef("RFC7644-1.3-b39c0f")
+    def "RFC7644-1.3-b39c0f: The Base URI MUST NOT contain a query string."() {
+        when: "we inspect the SCIM Base URI and a newly created User's meta.location"
+        URI baseUri = new URI(state().baseUrl)
+        def created = createUser()
+        assert created.statusCode() == 201 : "RFC 7644 3.3: POST /Users must return 201 but was ${created.statusCode()}"
+        String metaLocation = created.jsonPath().getString("meta.location")
+
+        then: "neither the Base URI nor an absolute meta.location URI contains a query string"
+        assert baseUri.query == null :
+            "RFC 7644 1.3: Base URI '${state().baseUrl}' MUST NOT contain a query string (found '?${baseUri.query}')"
+        if (metaLocation) {
+            URI locationUri = new URI(metaLocation)
+            if (locationUri.isAbsolute()) {
+                assert locationUri.query == null :
+                    "RFC 7644 1.3: meta.location '${metaLocation}' derived from Base URI MUST NOT contain a query string (found '?${locationUri.query}')"
+            }
+        }
+    }
+
     // RFC 7644 section 1.3 (Definitions), MAY, lines 203-205
     // as clients MAY append additional path information and query parameters as part of forming the request.
     @SpecRef("RFC7644-1.3-4e1682")
