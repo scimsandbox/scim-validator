@@ -2596,8 +2596,7 @@
   record: 177
   area: "schema-definition"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7643-7-789c1d
   rfc: "7643"
