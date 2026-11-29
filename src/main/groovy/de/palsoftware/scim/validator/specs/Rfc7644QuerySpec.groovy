@@ -310,6 +310,73 @@ class Rfc7644QuerySpec extends ScimBaseSpec {
         }
     }
 
+    // RFC 7644 section 3.4.2.1 (Query Endpoints), MUST, lines 910-914
+    // If a SCIM service provider determines that too many results would be returned (e.g., because a client queried a resource type endpoint or the server base URI), the server SHALL reject the request by returning an HTTP response with HTTP status code 400 (Bad Request) and JSON attribute "scimType" set to "tooMany" (see Table 9).
+    @SpecRef("RFC7644-3.4.2.1-145a1a")
+    def "RFC7644-3.4.2.1-145a1a: If a SCIM service provider determines that too many results would be returned, the server SHALL reject with 400 tooMany."() {
+        expect:
+        int maxResults = getFilterMaxResults()
+        boolean filterSupported = isFilterSupported()
+
+        // Safe single read-only probe across all targets
+        Response broad = filterSupported ? userQuery([filter: "userName pr"]) : scimRequest().get("/Users")
+        if (broad.statusCode() == 400) {
+            assertScimError(broad, 400, "tooMany")
+            return
+        }
+        assert broad.statusCode() == 200 :
+            "RFC 7644 3.4.2.1: broad /Users query must return 200 or 400 tooMany, but was ${broad.statusCode()}: ${broad.body().asString().take(200)}"
+
+        String host = new URI(state().baseUrl).host
+        if (!isLocalOrPrivateHost(host) || maxResults <= 0 || maxResults > 250) {
+            throw new TestAbortedException(
+                "Skipping bulk creation for tooMany on non-local host or filter.maxResults (${maxResults}) outside 1..250"
+            )
+        }
+
+        String prefix = uniq("tm_")
+        int targetCount = maxResults + 1
+        List<String> bulkIds = []
+        try {
+            for (int i = 1; i <= targetCount; i++) {
+                Response created = createUser([userName: "${prefix}_${i}"])
+                assert created.statusCode() == 201 :
+                    "setup: POST /Users for tooMany probe (${i}/${targetCount}) must return 201 but was ${created.statusCode()}: ${created.body().asString().take(200)}"
+                String id = created.jsonPath().getString("id")
+                if (id) {
+                    bulkIds << id
+                }
+            }
+
+            Response r = filterSupported
+                ? userQuery([filter: "userName sw \"${prefix}_\"", count: targetCount])
+                : scimRequest().get("/Users")
+
+            if (r.statusCode() == 400) {
+                assertScimError(r, 400, "tooMany")
+            } else {
+                assert r.statusCode() == 200 :
+                    "RFC 7644 3.4.2.1: query exceeding filter.maxResults (${maxResults}) must return 400 tooMany or 200 with compliant pagination, got ${r.statusCode()}: ${r.body().asString().take(200)}"
+                List resources = r.jsonPath().getList("Resources") ?: []
+                assert resources.size() <= maxResults :
+                    "RFC 7644 3.4.2.1/3.4.2.4: when returning 200 instead of tooMany, Resources.size() (${resources.size()}) must not exceed filter.maxResults (${maxResults})"
+                int totalResults = r.jsonPath().getInt("totalResults")
+                if (filterSupported) {
+                    assert totalResults == targetCount :
+                        "RFC 7644 3.4.2: paginated totalResults must equal ${targetCount} for prefix '${prefix}_', got ${totalResults}"
+                } else {
+                    assert totalResults >= targetCount :
+                        "RFC 7644 3.4.2: paginated totalResults must be at least ${targetCount}, got ${totalResults}"
+                }
+            }
+        } finally {
+            bulkIds.each { String id ->
+                deleteUser(id)
+                createdUserIds.remove(id)
+            }
+        }
+    }
+
     // RFC 7644 section 3.4.2.1 (Query Endpoints), MUST, lines 916-918
     // When processing query operations using endpoints that include more than one SCIM resource type (e.g., a query from the server root endpoint), filters MUST be processed as outlined in Section 3.4.2.2.
     @SpecRef("RFC7644-3.4.2.1-c83bbf")

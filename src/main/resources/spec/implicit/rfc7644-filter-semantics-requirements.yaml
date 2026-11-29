@@ -1,0 +1,86 @@
+# Curated implicit requirements for RFC 7644 §3.4.2.2 Table 3 filter operator semantics and §3.10 case-insensitive attribute notation
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7644-3.4.2.2-imp-350272
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.4.2.2"
+  subject: "ordering-string"
+  level: "MUST"
+  polarity: "positive"
+  quote: "If the attribute value is greater than the operator value, there is a match. The actual comparison is dependent on the attribute type. For string attribute types, this is a lexicographical comparison, and for DateTime types, it is a chronological comparison. For integer attributes, it is a comparison by numeric value."
+  lines: [992, 1000]
+  in_table: true
+  summary: "Ordering filter operators (gt, ge, lt, le) on string attributes must perform exact lexicographical boundary comparisons."
+  rationale: "RFC 7644 §3.4.2.2 Table 3 normatively defines gt, ge, lt, and le lexicographical comparison semantics for string attributes in declarative prose without upper-case RFC 2119 keywords (keyword entries only cover the Boolean/Binary SHALL rejection)."
+  area: "filtering"
+  capability: "filter"
+  disposition: "optional"
+  spec_class: "Rfc7644FilteringImplicitSpec"
+
+- id: RFC7644-3.4.2.2-imp-a954f2
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.4.2.2"
+  subject: "ordering-datetime"
+  level: "MUST"
+  polarity: "positive"
+  quote: "If the attribute value is greater than or equal to the operator value, there is a match. The actual comparison is dependent on the attribute type. For string attribute types, this is a lexicographical comparison, and for DateTime types, it is a chronological comparison. For integer attributes, it is a comparison by numeric value."
+  lines: [1015, 1023]
+  in_table: true
+  summary: "Ordering filter operators (gt, ge, lt, le) on DateTime attributes (such as meta.created) must perform chronological comparisons."
+  rationale: "RFC 7644 §3.4.2.2 Table 3 normatively defines chronological ordering semantics for DateTime attributes across gt, ge, lt, and le without upper-case RFC 2119 keywords."
+  area: "filtering"
+  capability: "filter"
+  disposition: "optional"
+  spec_class: "Rfc7644FilteringImplicitSpec"
+
+- id: RFC7644-3.4.2.2-imp-cbe740
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.4.2.2"
+  subject: "ordering-integer"
+  level: "MUST"
+  polarity: "positive"
+  quote: "If the attribute value is less than the operator value, there is a match. The actual comparison is dependent on the attribute type. For string attribute types, this is a lexicographical comparison, and for DateTime types, it is a chronological comparison. For integer attributes, it is a comparison by numeric value."
+  lines: [1029, 1037]
+  in_table: true
+  summary: "Ordering filter operators (gt, ge, lt, le) on writable integer attributes (when declared by the User schema or its extensions) must compare by numeric value rather than lexicographically."
+  rationale: "RFC 7644 §3.4.2.2 Table 3 normatively defines numeric ordering semantics for integer attributes across gt, ge, lt, and le without upper-case RFC 2119 keywords."
+  area: "filtering"
+  capability: "filter"
+  disposition: "optional"
+  spec_class: "Rfc7644FilteringImplicitSpec"
+
+- id: RFC7644-3.4.2.2-imp-81b892
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.4.2.2"
+  subject: "ne-co-sw-ew-pr"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The attribute and operator values are not identical. The entire operator value must be a substring of the attribute value for a match. The entire operator value must be a substring of the attribute value, starting at the beginning of the attribute value. This criterion is satisfied if the two strings are identical. The entire operator value must be a substring of the attribute value, matching at the end of the attribute value. This criterion is satisfied if the two strings are identical. If the attribute has a non-empty or non-null value, or if it contains a non-empty node for complex attributes, there is a match."
+  lines: [967, 990]
+  in_table: true
+  summary: "Filter operators ne, co, sw, ew, and pr must discriminate both positive matches and negative non-matches per Table 3 semantics."
+  rationale: "RFC 7644 §3.4.2.2 Table 3 normatively defines the matching semantics of ne, co, sw, ew, and pr using lowercase declarative prose without upper-case RFC 2119 keywords."
+  area: "filtering"
+  capability: "filter"
+  disposition: "optional"
+  spec_class: "Rfc7644FilteringImplicitSpec"
+
+- id: RFC7644-3.10-imp-00cc4b
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.10"
+  subject: "attribute-notation"
+  level: "MUST"
+  polarity: "positive"
+  quote: "All facets (URN, attribute, and sub-attribute name) of the fully encoded attribute name are case insensitive."
+  lines: [3660, 3662]
+  summary: "Schema URN prefixes, attribute names, and sub-attribute names must be treated case-insensitively in filter expressions and attributes projections."
+  rationale: "RFC 7644 §3.10 normatively requires case-insensitive matching across all facets of SCIM attribute notation (URN, attribute, sub-attribute) in declarative prose without an upper-case RFC 2119 keyword."
+  area: "filtering"
+  capability: "filter"
+  disposition: "optional"
+  spec_class: "Rfc7644FilteringImplicitSpec"
