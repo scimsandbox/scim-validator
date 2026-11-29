@@ -603,14 +603,15 @@ class Rfc7644FilteringSpec extends ScimBaseSpec {
     def "RFC7644-3.4.2.2-ae3b76: Providers MUST decline to filter results if the specified filter operation is not recognized and return an..."() {
         given:
         String un = "funk_${tag()}"
+        String bogusOp = "bogusOp${tag()}"
         mkUser(un)
 
         when:
-        Response r = filterUsers("userName regex \"${un}\"")
+        Response r = filterUsers("userName ${bogusOp} \"${un}\"")
 
         then:
         assert r.statusCode() == 400 :
-            "RFC 7644 3.4.2.2: unrecognized operator 'regex' must be declined with HTTP 400 but was ${r.statusCode()}: ${r.body().asString().take(200)}"
+            "RFC 7644 3.4.2.2: unrecognized operator '${bogusOp}' must be declined with HTTP 400 but was ${r.statusCode()}: ${r.body().asString().take(200)}"
         assertScimError(r, 400, "invalidFilter")
         assert r.jsonPath().getString("detail")?.trim() :
             "RFC 7644 3.4.2.2/3.12: the error must carry a human-readable detail"

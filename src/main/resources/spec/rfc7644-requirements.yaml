@@ -825,8 +825,7 @@
   record: 55
   area: "query"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7644-3.4.2.1-c83bbf
   rfc: "7644"
