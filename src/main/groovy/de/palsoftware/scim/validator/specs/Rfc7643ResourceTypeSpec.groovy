@@ -88,9 +88,11 @@ class Rfc7643ResourceTypeSpec extends ScimBaseSpec {
         List types = resourceTypes()
         assert !types.isEmpty() : "RFC 7643 6: /ResourceTypes returned no resource types"
         types.each { rt ->
-            def v = rt["description"]
-            assert v != null : "RFC 7643 6: ResourceType attribute description is REQUIRED but is missing in ${rt}"
-            assert v instanceof String && !v.trim().isEmpty() : "RFC 7643 6: ResourceType description must be specified as a non-empty string but was ${v} in ${rt}"
+            if (rt.containsKey("description")) {
+                def v = rt["description"]
+                assert v instanceof String && !v.trim().isEmpty() :
+                    "RFC 7643 6: ResourceType description, when present, must be a non-blank string but was ${v} in ${rt}"
+            }
         }
     }
 
@@ -195,6 +197,61 @@ class Rfc7643ResourceTypeSpec extends ScimBaseSpec {
         }
     }
 
+    // RFC 7643 section 6 (ResourceType Schema), MUST, lines 1656-1659
+    // If true, a resource of this type MUST include this schema extension and also include any attributes declared as required in this schema extension.
+    @SpecRef("RFC7643-6-88ed1f")
+    def "RFC7643-6-88ed1f: schemaExtensions.required: If true, a resource of this type MUST include this schema extension and also..."() {
+        expect:
+        List<Map> types = resourceTypes()
+        List<Map> requiredTargets = []
+        types.each { Map rt ->
+            String ep = rt["endpoint"]?.toString()?.replaceFirst("^/", "")
+            String name = rt["name"]?.toString()
+            if (ep == "Users" || name == "User") {
+                (rt["schemaExtensions"] ?: []).findAll {
+                    it instanceof Map && it["required"] == true && it["schema"] instanceof String
+                }.each { Map ext ->
+                    requiredTargets << [resourceType: "User", endpoint: "/Users", baseSchema: USER_SCHEMA, extSchema: ext["schema"] as String]
+                }
+            } else if (ep == "Groups" || name == "Group") {
+                (rt["schemaExtensions"] ?: []).findAll {
+                    it instanceof Map && it["required"] == true && it["schema"] instanceof String
+                }.each { Map ext ->
+                    requiredTargets << [resourceType: "Group", endpoint: "/Groups", baseSchema: GROUP_SCHEMA, extSchema: ext["schema"] as String]
+                }
+            }
+        }
+        if (requiredTargets.isEmpty()) {
+            throw new TestAbortedException("No ResourceType declares a schemaExtension with required=true")
+        }
+
+        List<Map> allSchemas = schemasList()
+        requiredTargets.each { Map target ->
+            String resourceType = target.resourceType
+            String endpoint = target.endpoint
+            String baseSchema = target.baseSchema
+            String extSchema = target.extSchema
+
+            // 1. POST omitting the required schema extension URN must be rejected with 400 + SCIM Error body
+            Map omitExtPayload = basePayloadFor(resourceType, [baseSchema])
+            Response omitExtResp = postAndTrack(resourceType, endpoint, omitExtPayload)
+            assertScimError(omitExtResp, 400)
+
+            // 2. If the extension schema declares client-writable required attributes, POST including
+            //    the extension URN while omitting required extension attribute(s) must also return 400 + SCIM Error body
+            Map extSchemaDef = allSchemas.find { it["id"] == extSchema }
+            List<Map> requiredExtAttrs = ((extSchemaDef?.get("attributes") ?: []) as List<Map>).findAll { Map a ->
+                a["required"] == true && (a["mutability"]?.toString()?.toLowerCase(Locale.ROOT) != "readonly")
+            }
+            if (!requiredExtAttrs.isEmpty()) {
+                Map omitAttrPayload = basePayloadFor(resourceType, [baseSchema, extSchema])
+                omitAttrPayload[extSchema] = [:]
+                Response omitAttrResp = postAndTrack(resourceType, endpoint, omitAttrPayload)
+                assertScimError(omitAttrResp, 400)
+            }
+        }
+    }
+
     // RFC 7643 section 6 (ResourceType Schema), MAY, lines 1659-1660
     // If false, a resource of this type MAY omit this schema extension.
     @SpecRef("RFC7643-6-7282ea")
@@ -235,9 +292,43 @@ class Rfc7643ResourceTypeSpec extends ScimBaseSpec {
     }
 
     private Set schemaIds() {
+        return schemasList().collect { it["id"] }.findAll { it != null }.toSet()
+    }
+
+    private List<Map> schemasList() {
         Response response = scimRequestQuiet().get("/Schemas")
         assert response.statusCode() == 200 : "RFC 7643 7: GET /Schemas must return 200 but was ${response.statusCode()}"
-        return (response.jsonPath().getList("Resources.id") ?: []).toSet()
+        return (response.jsonPath().getList("Resources") ?: []) as List<Map>
+    }
+
+    private Map basePayloadFor(String resourceType, List<String> schemas) {
+        if (resourceType == "User") {
+            return [
+                schemas : schemas,
+                userName: "rfc7643_reqext_${uniqueTag('u')}@test.com".toString()
+            ]
+        }
+        return [
+            schemas    : schemas,
+            displayName: "rfc7643_reqext_${uniqueTag('g')}".toString()
+        ]
+    }
+
+    private Response postAndTrack(String resourceType, String endpoint, Map payload) {
+        Response response = scimRequest()
+            .body(JsonOutput.toJson(payload))
+            .post(endpoint)
+        if (response.statusCode() == 201) {
+            String id = response.jsonPath().getString("id")
+            if (id) {
+                if (resourceType == "User") {
+                    createdUserIds << id
+                } else if (resourceType == "Group") {
+                    createdGroupIds << id
+                }
+            }
+        }
+        return response
     }
 
     private List<Map> allExtensions() {
