@@ -2249,8 +2249,7 @@
   record: 154
   area: "resource-type"
   capability: "core"
-  disposition: "na"
-  reason: "deployment"
+  disposition: "optional"
 
 - id: RFC7643-6-7282ea
   rfc: "7643"
