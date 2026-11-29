@@ -63,6 +63,51 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         }
     }
 
+    private static List immutableTestValues(Map attr) {
+        switch (attr.type) {
+            case "boolean":
+                return [true, false]
+            case "integer":
+                return [101, 202]
+            default:
+                if (attr.name == "userName") {
+                    return ["imm1_${uid8()}@test.com".toString(), "imm2_${uid8()}@test.com".toString()]
+                }
+                return ["imm_v1_${uid8()}".toString(), "imm_v2_${uid8()}".toString()]
+        }
+    }
+
+    private Response createResourceForImmutable(Map attr, Map extra = [:]) {
+        if (attr.resource == "User") {
+            return createUser(extra)
+        }
+        Map payload = [
+            schemas    : [GROUP_SCHEMA],
+            displayName: "patch_imm_${uid8()}".toString()
+        ]
+        payload.putAll(extra)
+        Response response = scimRequestQuiet()
+            .body(JsonOutput.toJson(payload))
+            .post("/Groups")
+        if (response.statusCode() == 201) {
+            String gid = response.jsonPath().getString("id")
+            if (gid) createdGroupIds << gid
+        }
+        return response
+    }
+
+    private Response patchResource(String endpoint, String id, List<Map> operations) {
+        return scimRequestQuiet()
+            .body(JsonOutput.toJson(buildPatchOp(operations)))
+            .patch("${endpoint}/${id}")
+    }
+
+    private Map getResource(String endpoint, String id) {
+        def r = scimRequestQuiet().get("${endpoint}/${id}")
+        assert r.statusCode() == 200 : "GET ${endpoint}/${id} must return 200 but was ${r.statusCode()}"
+        return r.jsonPath().getMap("")
+    }
+
 
     // RFC 7644 section 3.5.2 (Modifying with PATCH), MAY, lines 1782-1784
     // HTTP PATCH is an OPTIONAL server function that enables clients to update one or more attributes of a SCIM resource using a sequence of operations to "add", "remove", or "replace" values.
@@ -250,6 +295,64 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         then:
         assert after.id == before.id : "RFC 7644 3.5.2: readOnly attribute 'id' must not be modified by PATCH (${r1.statusCode()}/${r3.statusCode()})"
         assert after.meta?.created == before.meta?.created : "RFC 7644 3.5.2: readOnly attribute meta.created must not be modified by PATCH (${r2.statusCode()})"
+
+        when:
+        Map immAttr = findSingleValuedImmutableAttribute()
+        def v1 = null
+        def v2 = null
+        Response immPatch = null
+        Map immAfter = null
+        if (immAttr != null) {
+            List values = immutableTestValues(immAttr)
+            v1 = values[0]
+            v2 = values[1]
+            Response createdImm = createResourceForImmutable(immAttr, [(immAttr.name): v1])
+            assert createdImm.statusCode() == 201 :
+                "Setup: POST ${immAttr.endpoint} with immutable ${immAttr.name} must return 201 but was ${createdImm.statusCode()}: ${createdImm.body().asString().take(300)}"
+            String immId = createdImm.jsonPath().getString("id")
+            assert getResource(immAttr.endpoint as String, immId)[immAttr.name] == v1 :
+                "Setup: created ${immAttr.resource}.${immAttr.name} must equal ${v1}"
+            immPatch = patchResource(immAttr.endpoint as String, immId, [[op: "replace", path: immAttr.name, value: v2]])
+            immAfter = getResource(immAttr.endpoint as String, immId)
+        }
+
+        then:
+        if (immAttr != null) {
+            assert immPatch.statusCode() in 400..499 :
+                "RFC 7644 3.5.2: PATCH replacing immutable ${immAttr.resource}.${immAttr.name} from ${v1} to ${v2} must be rejected with 4xx but was ${immPatch.statusCode()}: ${immPatch.body().asString().take(300)}"
+            assert immAfter[immAttr.name] == v1 :
+                "RFC 7644 3.5.2: immutable ${immAttr.resource}.${immAttr.name} must remain ${v1} after rejected PATCH but was ${immAfter[immAttr.name]}"
+        }
+    }
+
+    // RFC 7644 section 3.5.2 (Modifying with PATCH), MAY, lines 1889-1891
+    // However, a client MAY "add" a value to an "immutable" attribute if the attribute had no previous value.
+    @SpecRef("RFC7644-3.5.2-0cc87d")
+    @RequiresCapability("patch")
+    def "RFC7644-3.5.2-0cc87d: However, a client MAY 'add' a value to an 'immutable' attribute if the attribute had no previous value."() {
+        given:
+        Map attr = findSingleValuedImmutableAttribute(true)
+        if (attr == null) {
+            throw new TestAbortedException("Server declares no optional single-valued immutable attribute on User/Group to test PATCH add on unset immutable attribute")
+        }
+        Response created = createResourceForImmutable(attr)
+        assert created.statusCode() == 201 :
+            "Setup: POST ${attr.endpoint} without optional immutable ${attr.name} must return 201 but was ${created.statusCode()}: ${created.body().asString().take(300)}"
+        String id = created.jsonPath().getString("id")
+        Map before = getResource(attr.endpoint as String, id)
+        if (!unassigned(before[attr.name])) {
+            throw new TestAbortedException("Server populated optional immutable attribute ${attr.resource}.${attr.name} with an initial value on create (${before[attr.name]})")
+        }
+        def v1 = immutableTestValues(attr)[0]
+
+        when:
+        Response r = patchResource(attr.endpoint as String, id, [[op: "add", path: attr.name, value: v1]])
+        Map after = r.statusCode() in [200, 204] ? getResource(attr.endpoint as String, id) : null
+
+        then:
+        assertPatchOk(r, "adding a value to an unset immutable attribute '${attr.resource}.${attr.name}'")
+        assert after[attr.name] == v1 :
+            "RFC 7644 3.5.2: adding value '${v1}' to unset immutable ${attr.resource}.${attr.name} must persist '${v1}' but got '${after[attr.name]}'"
     }
 
     // RFC 7644 section 3.5.2 (Modifying with PATCH), MUST, lines 1891-1894

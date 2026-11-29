@@ -1,0 +1,19 @@
+# Curated implicit requirements for RFC 7644 §3.5.2 PATCH path validation (RFC 7644 §3.12 Table 9 invalidPath)
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7644-3.12-imp-415857
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.12"
+  subject: "invalidPath"
+  level: "MUST"
+  polarity: "negative"
+  quote: "The \"path\" attribute was invalid or malformed (see Figure 7)."
+  lines: [3868, 3870]
+  in_table: true
+  summary: "PATCH requests whose operation \"path\" attribute is syntactically invalid or malformed per Figure 7 ABNF must be rejected with HTTP 400 and a SCIM Error body (scimType omitted or 'invalidPath'/'invalidFilter'/'invalidSyntax'), leaving the target resource unmodified."
+  rationale: "RFC 7644 §3.5.2 defines the PATCH PATH grammar in Figure 7 and RFC 7644 §3.12 Table 9 normatively defines HTTP 400 error handling ('invalidPath': 'The \"path\" attribute was invalid or malformed (see Figure 7).') in declarative table prose without an upper-case RFC 2119 keyword."
+  area: "patch"
+  capability: "patch"
+  disposition: "optional"
+  spec_class: "Rfc7644PatchImplicitSpec"
