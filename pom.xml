@@ -40,7 +40,7 @@
         <commons-compress.version>1.28.0</commons-compress.version>
         <commons-codec.version>1.23.0</commons-codec.version>
         <jackson.version>2.23.0</jackson.version>
-        <postgresql.version>42.7.14</postgresql.version>
+        <postgresql.version>42.7.15</postgresql.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <junit-jupiter.version>5.12.2</junit-jupiter.version>
         <maven.compiler.release>17</maven.compiler.release>
