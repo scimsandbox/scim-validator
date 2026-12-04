@@ -56,9 +56,9 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
             }
 
             // Apply RFC 7643 §2.2 defaults whenever optional characteristics are omitted
-            String effectiveType = a.containsKey("type") ? (a.type as String) : "string"
-            String effectiveMutability = a.containsKey("mutability") ? (a.mutability as String) : "readWrite"
-            String effectiveReturned = a.containsKey("returned") ? (a.returned as String) : "default"
+            String effectiveType = effectiveAttrType(a)
+            String effectiveMutability = effectiveAttrMutability(a)
+            String effectiveReturned = effectiveAttrReturned(a)
             String effectiveUniqueness = a.containsKey("uniqueness") ? (a.uniqueness as String) : "none"
 
             assert VALID_TYPES.contains(effectiveType) :
@@ -78,9 +78,9 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
             String name = a.name as String
             boolean omitsMutability = !a.containsKey("mutability")
             boolean omitsReturned = !a.containsKey("returned")
-            String effType = a.containsKey("type") ? (a.type as String) : "string"
-            boolean multi = a.containsKey("multiValued") ? (a.multiValued as Boolean) : false
-            String effMut = a.containsKey("mutability") ? (a.mutability as String) : "readWrite"
+            String effType = effectiveAttrType(a)
+            boolean multi = effectiveAttrMultiValued(a)
+            String effMut = effectiveAttrMutability(a)
             (omitsMutability || omitsReturned) &&
                 !(name in ["id", "meta", "schemas", "userName", "password"]) &&
                 effType == "string" && !multi && effMut == "readWrite"
@@ -88,7 +88,7 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
 
         for (Map a : omittedUserAttrs.take(2)) {
             String attrName = a.name as String
-            String effReturned = a.containsKey("returned") ? (a.returned as String) : "default"
+            String effReturned = effectiveAttrReturned(a)
             String v1 = "def1_${uniq()}"
             String v2 = "def2_${uniq()}"
 
@@ -181,30 +181,10 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
             throw new TestAbortedException("Server declares no writable top-level User/Group attribute with returned='request'")
         }
         String attrName = target.name as String
-        String attrType = target.type as String
         String endpoint = target.endpoint as String
 
-        Object submittedValue
-        if (attrType == "boolean") {
-            submittedValue = true
-        } else if (attrType == "integer") {
-            submittedValue = 42
-        } else {
-            submittedValue = "req_${uniq()}"
-        }
-
-        Response created
-        if (target.resource == "Group") {
-            Map createPayload = [schemas: [GROUP_SCHEMA], displayName: "req_grp_${uniq()}"]
-            createPayload[attrName] = submittedValue
-            created = scimRequestQuiet().body(JsonOutput.toJson(createPayload)).post("/Groups")
-            if (created.statusCode() == 201) {
-                String gid = created.jsonPath().getString("id")
-                if (gid) createdGroupIds << gid
-            }
-        } else {
-            created = createUser([(attrName): submittedValue])
-        }
+        Object submittedValue = immutableAttrTestValues(target)[0]
+        Response created = createResourceWithTopLevelAttr(target, submittedValue, "req_grp_")
         assert created.statusCode() == 201 :
             "RFC 7643 7: creating ${target.resource} with returned='request' attribute '${attrName}' must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
@@ -235,11 +215,7 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
     // ---------------------------------------------------------------------------------------------
 
     protected List<Map> fetchSchemas() {
-        Response r = scimRequest().get("/Schemas")
-        assert r.statusCode() == 200 : "RFC 7644 4: GET /Schemas must return 200 but was ${r.statusCode()}"
-        List<Map> resources = r.jsonPath().getList("Resources")
-        assert resources != null && !resources.isEmpty() : "RFC 7644 4: GET /Schemas must list the supported schemas"
-        return resources
+        return fetchSchemaResources()
     }
 
     protected Set<String> fetchResourceTypeNames() {
@@ -251,19 +227,7 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
     }
 
     protected static List<Map> flattenAttributes(List<Map> schemas) {
-        List<Map> out = []
-        schemas.each { Map s -> walkAttributes(s.id as String, s.attributes as List<Map>, s.id as String, 1, out) }
-        return out
-    }
-
-    private static void walkAttributes(String schemaId, List<Map> attrs, String prefix, int depth, List<Map> out) {
-        attrs?.each { Map a ->
-            String path = "${prefix}:${a.name}"
-            out << [schema: schemaId, path: path, depth: depth, attr: a]
-            if (a.subAttributes instanceof List) {
-                walkAttributes(schemaId, a.subAttributes as List<Map>, path, depth + 1, out)
-            }
-        }
+        return flattenSchemaAttributes(schemas)
     }
 
     protected Map findWritableReturnedRequestAttribute() {
@@ -280,8 +244,8 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
                 String name = a.name?.toString()?.trim()
                 if (!name || name in ["id", "meta", "schemas"]) continue
                 String returned = a.returned?.toString()?.trim()
-                String mutability = (a.mutability ?: "readWrite").toString().trim()
-                String type = (a.type ?: "string").toString().trim()
+                String mutability = effectiveAttrMutability(a).trim()
+                String type = effectiveAttrType(a).trim()
                 boolean multiValued = asBoolean(a.multiValued, false)
                 if (returned == "request"
                     && (mutability in ["readWrite", "immutable"])

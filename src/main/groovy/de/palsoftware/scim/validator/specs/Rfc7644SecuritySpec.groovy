@@ -20,11 +20,23 @@ import javax.net.ssl.SSLSocketFactory
 class Rfc7644SecuritySpec extends ScimBaseSpec {
 
     private static final int TLS_PROBE_TIMEOUT_MS = 5_000
+    static SSLSocketFactory tlsProbeSocketFactory = null
+
+    private URI requireHttpsTarget(String localSkipReason, String publicFailReason) {
+        URI uri = new URI(state().baseUrl)
+        if (uri.scheme?.toLowerCase(Locale.ROOT) != "https") {
+            if (isLocalOrPrivateHost(uri.host)) {
+                throw new TestAbortedException(localSkipReason)
+            }
+            assert false : publicFailReason
+        }
+        return uri
+    }
 
     private static String performTlsHandshake(URI uri, List<String> enabledProtocols = null) {
         String host = uri.host
         int port = uri.port > 0 ? uri.port : 443
-        SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault()
+        SSLSocketFactory factory = tlsProbeSocketFactory ?: (SSLSocketFactory) SSLSocketFactory.getDefault()
         SSLSocket socket = (SSLSocket) factory.createSocket()
         try {
             socket.connect(new InetSocketAddress(host, port), TLS_PROBE_TIMEOUT_MS)
@@ -56,17 +68,11 @@ class Rfc7644SecuritySpec extends ScimBaseSpec {
     // Therefore, SCIM clients and service providers MUST require the use of a transport-layer security mechanism when communicating with SCIM service providers.
     @SpecRef("RFC7644-7.2-011e97")
     def "RFC7644-7.2-011e97: Therefore, SCIM clients and service providers MUST require the use of a transport-layer security mechanism..."() {
-        given: "the configured SCIM base URL"
-        URI uri = new URI(state().baseUrl)
-
         when: "transport-layer security is evaluated for the target endpoint"
-        if (uri.scheme?.toLowerCase(Locale.ROOT) != "https") {
-            if (isLocalOrPrivateHost(uri.host)) {
-                throw new TestAbortedException("Local/private target '${state().baseUrl}' uses plain HTTP; skipping TLS requirement")
-            }
-            assert false : "RFC 7644 7.2: public SCIM service provider '${state().baseUrl}' MUST require transport-layer security (HTTPS), not plain HTTP"
-        }
-
+        URI uri = requireHttpsTarget(
+            "Local/private target '${state().baseUrl}' uses plain HTTP; skipping TLS requirement",
+            "RFC 7644 7.2: public SCIM service provider '${state().baseUrl}' MUST require transport-layer security (HTTPS), not plain HTTP"
+        )
         Response spc = scimRequest().get("/ServiceProviderConfig")
         String negotiatedProtocol = performTlsHandshake(uri)
 
@@ -81,17 +87,11 @@ class Rfc7644SecuritySpec extends ScimBaseSpec {
     // The SCIM service provider MUST support TLS 1.2 [RFC5246]
     @SpecRef("RFC7644-7.2-b2c3cc")
     def "RFC7644-7.2-b2c3cc: The SCIM service provider MUST support TLS 1.2 [RFC5246]"() {
-        given: "the configured SCIM base URL"
-        URI uri = new URI(state().baseUrl)
-
         when: "TLS 1.2 support is probed exclusively on the target endpoint"
-        if (uri.scheme?.toLowerCase(Locale.ROOT) != "https") {
-            if (isLocalOrPrivateHost(uri.host)) {
-                throw new TestAbortedException("Local/private target '${state().baseUrl}' uses plain HTTP; cannot probe TLS 1.2")
-            }
-            assert false : "RFC 7644 7.2: public SCIM server MUST support TLS 1.2, but target uses plain HTTP"
-        }
-
+        URI uri = requireHttpsTarget(
+            "Local/private target '${state().baseUrl}' uses plain HTTP; cannot probe TLS 1.2",
+            "RFC 7644 7.2: public SCIM server MUST support TLS 1.2, but target uses plain HTTP"
+        )
         String negotiatedProtocol = performTlsHandshake(uri, ["TLSv1.2"])
 
         then: "the server completes a TLS 1.2 handshake"
@@ -103,17 +103,11 @@ class Rfc7644SecuritySpec extends ScimBaseSpec {
     // As with all SCIM communications, bearer tokens and HTTP cookies MUST be exchanged using TLS.
     @SpecRef("RFC7644-7.4-fa50f2")
     def "RFC7644-7.4-fa50f2: As with all SCIM communications, bearer tokens and HTTP cookies MUST be exchanged using TLS."() {
-        given: "the configured SCIM base URL"
-        URI uri = new URI(state().baseUrl)
-
         when: "bearer-token exchange over TLS is checked"
-        if (uri.scheme?.toLowerCase(Locale.ROOT) != "https") {
-            if (isLocalOrPrivateHost(uri.host)) {
-                throw new TestAbortedException("Local/private target '${state().baseUrl}' uses plain HTTP; skipping bearer-token-over-TLS check")
-            }
-            assert false : "RFC 7644 7.4: bearer tokens MUST be exchanged using TLS, but public target uses plain HTTP"
-        }
-
+        requireHttpsTarget(
+            "Local/private target '${state().baseUrl}' uses plain HTTP; skipping bearer-token-over-TLS check",
+            "RFC 7644 7.4: bearer tokens MUST be exchanged using TLS, but public target uses plain HTTP"
+        )
         Response r = scimRequest().queryParam("count", 1).get("/Users")
 
         then: "an authenticated bearer request succeeds over HTTPS"

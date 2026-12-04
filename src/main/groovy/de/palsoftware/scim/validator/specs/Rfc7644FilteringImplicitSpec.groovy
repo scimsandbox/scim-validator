@@ -20,35 +20,30 @@ class Rfc7644FilteringImplicitSpec extends ScimBaseSpec {
     // ─── helpers ─────────────────────────────────────────────────────────
 
     private static String tag() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 10)
+        return uniqueTag("f")
     }
 
     private Map mkUser(String userName, Map extra = [:]) {
-        Map overrides = [userName: userName]
-        overrides.putAll(extra)
-        Response r = createUser(overrides)
+        Response r = createUser([userName: userName] + extra)
         assert r.statusCode() == 201 :
             "setup: POST /Users must return 201 but was ${r.statusCode()}: ${r.body().asString().take(300)}"
-        return (Map) r.jsonPath().get("")
+        return r.jsonPath().getMap("")
     }
 
-    private Response filterUsers(String filter) {
-        return scimRequest().queryParam("filter", filter).get("/Users")
-    }
-
-    private static List<String> userNamesOf(Response r) {
-        return (r.jsonPath().getList("Resources.userName") ?: []).collect { it as String }
-    }
-
-    private static List<String> idsOf(Response r) {
-        return (r.jsonPath().getList("Resources.id") ?: []).collect { it as String }
+    private void assertFilterMatchesSingleId(String filter, String expectedId, String description) {
+        Response r = scimRequest().queryParam("filter", filter).get("/Users")
+        assert r.statusCode() == 200 :
+            "RFC 7644 3.10/3.4.2.2: ${description} must return 200 but was ${r.statusCode()}: ${r.body().asString().take(300)}"
+        List<String> matchedIds = (r.jsonPath().getList("Resources.id") ?: []).collect { it as String }
+        assert matchedIds == [expectedId] :
+            "RFC 7644 3.10: ${description} must match [${expectedId}] but got ${matchedIds}"
     }
 
     private void assertFilterUserNames(String filter, List<String> expectedUserNames, String context) {
-        Response r = filterUsers(filter)
+        Response r = scimRequest().queryParam("filter", filter).get("/Users")
         assert r.statusCode() == 200 :
             "RFC 7644 3.4.2.2 (${context}): filter '${filter}' must return 200 but was ${r.statusCode()}: ${r.body().asString().take(300)}"
-        List<String> actual = userNamesOf(r).sort()
+        List<String> actual = ((r.jsonPath().getList("Resources.userName") ?: []).collect { it as String }).sort()
         List<String> expected = new ArrayList<>(expectedUserNames).sort()
         assert actual == expected :
             "RFC 7644 3.4.2.2 (${context}): filter '${filter}' expected ${expected} but got ${actual}"
@@ -313,27 +308,13 @@ class Rfc7644FilteringImplicitSpec extends ScimBaseSpec {
         ])
         String id = created.id as String
 
-        when: "filtering with uppercase attribute name, uppercase sub-attribute, and mixed-case URN prefix"
-        Response rAttr = filterUsers("USERNAME eq \"${un}\"")
-        Response rSub = filterUsers("NAME.GIVENNAME eq \"${gn}\"")
-        Response rUrn = filterUsers("URN:IETF:PARAMS:SCIM:SCHEMAS:CORE:2.0:USER:name.GIVENNAME eq \"${gn}\"")
+        when: "projecting attributes with uppercase names"
         Response rProj = scimRequest().queryParam("attributes", "USERNAME,NAME.GIVENNAME").get("/Users/${id}")
 
         then: "all three case-varied filter expressions match the user"
-        assert rAttr.statusCode() == 200 :
-            "RFC 7644 3.10/3.4.2.2: filter 'USERNAME eq' must return 200 but was ${rAttr.statusCode()}: ${rAttr.body().asString().take(300)}"
-        assert idsOf(rAttr) == [id] :
-            "RFC 7644 3.10: filter 'USERNAME eq \"${un}\"' must match [${id}] but got ${idsOf(rAttr)}"
-
-        assert rSub.statusCode() == 200 :
-            "RFC 7644 3.10/3.4.2.2: filter 'NAME.GIVENNAME eq' must return 200 but was ${rSub.statusCode()}: ${rSub.body().asString().take(300)}"
-        assert idsOf(rSub) == [id] :
-            "RFC 7644 3.10: filter 'NAME.GIVENNAME eq \"${gn}\"' must match [${id}] but got ${idsOf(rSub)}"
-
-        assert rUrn.statusCode() == 200 :
-            "RFC 7644 3.10/3.4.2.2: filter with mixed-case URN prefix must return 200 but was ${rUrn.statusCode()}: ${rUrn.body().asString().take(300)}"
-        assert idsOf(rUrn) == [id] :
-            "RFC 7644 3.10: mixed-case URN filter must match [${id}] but got ${idsOf(rUrn)}"
+        assertFilterMatchesSingleId("USERNAME eq \"${un}\"", id, "filter 'USERNAME eq'")
+        assertFilterMatchesSingleId("NAME.GIVENNAME eq \"${gn}\"", id, "filter 'NAME.GIVENNAME eq'")
+        assertFilterMatchesSingleId("URN:IETF:PARAMS:SCIM:SCHEMAS:CORE:2.0:USER:name.GIVENNAME eq \"${gn}\"", id, "mixed-case URN filter")
 
         and: "attributes projection with uppercase names returns requested attributes and omits unrequested default attributes"
         assert rProj.statusCode() == 200 :

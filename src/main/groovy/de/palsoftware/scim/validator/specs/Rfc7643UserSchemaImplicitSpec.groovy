@@ -225,83 +225,44 @@ class Rfc7643UserSchemaImplicitSpec extends ScimBaseSpec {
     // ---------------------------------------------------------------------------------------------
 
     private Map fetchUserSchema() {
-        Response r = scimRequest().get("/Schemas")
-        assert r.statusCode() == 200 : "RFC 7644 4: GET /Schemas must return 200 but was ${r.statusCode()}"
-        List<Map> resources = r.jsonPath().getList("Resources")
-        assert resources != null && !resources.isEmpty() : "RFC 7644 4: GET /Schemas must list supported schemas"
-        Map userSchema = resources.find { it.id == USER_SCHEMA }
-        assert userSchema != null : "RFC 7643 4.1: /Schemas must include core User schema ${USER_SCHEMA}"
-        return userSchema
+        return fetchSchemaById(USER_SCHEMA, "RFC 7643 4.1")
     }
 
     private static Map findAttr(List<Map> attrs, String name) {
-        return attrs?.find { Map a -> a.name?.toString()?.equalsIgnoreCase(name) }
-    }
-
-    private static String effectiveType(Map attr) {
-        return attr.containsKey("type") ? (attr.type as String) : "string"
-    }
-
-    private static boolean effectiveMultiValued(Map attr) {
-        if (!attr.containsKey("multiValued")) {
-            return false
-        }
-        assert attr.multiValued instanceof Boolean :
-            "RFC 7643 7: ${attr.name}.multiValued must be a Boolean but was ${attr.multiValued?.getClass()?.simpleName} (${attr.multiValued})"
-        return attr.multiValued as Boolean
-    }
-
-    private static String effectiveMutability(Map attr) {
-        return attr.containsKey("mutability") ? (attr.mutability as String) : "readWrite"
+        return findSchemaAttr(attrs, name)
     }
 
     private static String effectiveReturned(Map attr) {
-        return attr.containsKey("returned") ? (attr.returned as String) : "default"
+        return effectiveAttrReturned(attr)
     }
 
     private static boolean isWritable(Map attr) {
-        String mut = effectiveMutability(attr)
-        return mut != "readOnly" && mut != "writeOnly"
+        return isWritableSchemaAttr(attr)
     }
 
     private static void assertTypeAndPlurality(Map attr, String path, String expectedType, boolean expectedMultiValued) {
-        String actualType = effectiveType(attr)
-        assert actualType == expectedType :
-            "RFC 7643 4.1: ${path} must have effective type='${expectedType}' but was '${actualType}'"
-        boolean actualMultiValued = effectiveMultiValued(attr)
-        assert actualMultiValued == expectedMultiValued :
-            "RFC 7643 4.1: ${path} must have multiValued=${expectedMultiValued} but was ${actualMultiValued}"
+        assertAttrTypeAndPlurality(attr, path, expectedType, expectedMultiValued, "RFC 7643 4.1")
     }
 
     private static Map buildMultiValuedEntry(Map parentAttr, String val, String typeVal, boolean primaryVal) {
         List<Map> subs = parentAttr.subAttributes as List<Map> ?: []
         Map entry = [value: val]
-        Map typeSub = findAttr(subs, "type")
-        if (typeSub != null && isWritable(typeSub)) {
+        Map typeSub = findSchemaAttr(subs, "type")
+        if (typeSub != null && isWritableSchemaAttr(typeSub)) {
             entry.type = typeVal
         }
-        Map primarySub = findAttr(subs, "primary")
-        if (primarySub != null && isWritable(primarySub)) {
+        Map primarySub = findSchemaAttr(subs, "primary")
+        if (primarySub != null && isWritableSchemaAttr(primarySub)) {
             entry.primary = primaryVal
         }
         return entry
     }
 
     private Response postUserPayload(Map extra) {
-        Map payload = [schemas: [USER_SCHEMA], userName: "rfc7643imp_${uniqueTag('u')}".toString()] + extra
-        Response r = scimRequest().body(JsonOutput.toJson(payload)).post("/Users")
-        if (r.statusCode() == 201) {
-            String id = r.jsonPath().getString("id")
-            if (id) {
-                createdUserIds << id
-            }
-        }
-        return r
+        return createUser([userName: "rfc7643imp_${uniqueTag('u')}".toString()] + extra)
     }
 
     private Map fetchUserMap(String userId) {
-        Response r = scimRequest().get("/Users/${userId}")
-        assert r.statusCode() == 200 : "RFC 7644 3.4.1: GET /Users/${userId} must return 200 but was ${r.statusCode()}"
-        return r.jsonPath().getMap("")
+        return fetchUserDocument(userId)
     }
 }

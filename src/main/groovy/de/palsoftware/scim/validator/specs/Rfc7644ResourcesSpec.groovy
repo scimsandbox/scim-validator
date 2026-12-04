@@ -509,18 +509,12 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     @SpecRef("RFC7644-3.5.1-2e5206")
     def "RFC7644-3.5.1-2e5206: immutable: If one or more values are already set for the attribute, the input value(s) MUST match,"() {
         given: "a writable single-valued immutable attribute declared on User or Group"
-        Map attr = findSingleValuedImmutableAttribute()
-        if (attr == null) {
-            throw new TestAbortedException("Server declares no writable single-valued immutable attribute on User/Group")
-        }
-        List values = immutableTestValues(attr)
-        def v1 = values[0]
-        def v2 = values[1]
-        Response created = createResourceWithImmutableAttr(attr, v1)
-        assert created.statusCode() == 201 : "RFC 7644 3.3: POST ${attr.endpoint} must return 201 but was ${created.statusCode()}"
-        String id = created.jsonPath().getString("id")
-        Map body = scimRequest().get("${attr.endpoint}/${id}").jsonPath().getMap("")
-        assert body[attr.name] == v1 : "RFC 7644 3.5.1: created ${attr.resource}.${attr.name} must equal ${v1} but was ${body[attr.name]}"
+        Map ctx = setupImmutableResourceForPutTest()
+        Map attr = ctx.attr as Map
+        String id = ctx.id as String
+        def v1 = ctx.v1
+        def v2 = ctx.v2
+        Map body = ctx.body as Map
 
         when: "PUT supplies the matching immutable value V1"
         body[attr.name] = v1
@@ -549,55 +543,16 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     @SpecRef("RFC7644-3.5.1-019f75")
     def "RFC7644-3.5.1-019f75: immutable: or HTTP status code 400 SHOULD be returned with a 'scimType' error code of 'mutability'."() {
         given: "a resource with an already-set single-valued immutable attribute"
-        Map attr = findSingleValuedImmutableAttribute()
-        if (attr == null) {
-            throw new TestAbortedException("Server declares no writable single-valued immutable attribute on User/Group")
-        }
-        List values = immutableTestValues(attr)
-        def v1 = values[0]
-        def v2 = values[1]
-        Response created = createResourceWithImmutableAttr(attr, v1)
-        assert created.statusCode() == 201 : "RFC 7644 3.3: POST ${attr.endpoint} must return 201 but was ${created.statusCode()}"
-        String id = created.jsonPath().getString("id")
-        Map body = scimRequest().get("${attr.endpoint}/${id}").jsonPath().getMap("")
-        assert body[attr.name] == v1 : "RFC 7644 3.5.1: created ${attr.resource}.${attr.name} must equal ${v1} but was ${body[attr.name]}"
+        Map ctx = setupImmutableResourceForPutTest()
+        Map attr = ctx.attr as Map
+        Map body = ctx.body as Map
 
         when: "PUT supplies a mismatched value V2 for the immutable attribute"
-        body[attr.name] = v2
-        Response put = scimRequest().body(JsonOutput.toJson(body)).put("${attr.endpoint}/${id}")
+        body[attr.name] = ctx.v2
+        Response put = scimRequest().body(JsonOutput.toJson(body)).put("${attr.endpoint}/${ctx.id}")
 
         then: "HTTP 400 with SCIM error scimType='mutability' SHOULD be returned"
         assertScimError(put, 400, "mutability")
-    }
-
-    private static List immutableTestValues(Map attr) {
-        switch (attr.type) {
-            case "boolean":
-                return [true, false]
-            case "integer":
-                return [101, 202]
-            default:
-                return ["imm_v1_${uniq()}@test.com".toString(), "imm_v2_${uniq()}@test.com".toString()]
-        }
-    }
-
-    private Response createResourceWithImmutableAttr(Map attr, Object value) {
-        if (attr.resource == "User") {
-            return createUser([(attr.name): value])
-        }
-        Map payload = [
-            schemas    : [GROUP_SCHEMA],
-            displayName: "res_imm_${uniq()}".toString()
-        ]
-        payload[attr.name] = value
-        Response response = scimRequestQuiet()
-            .body(JsonOutput.toJson(payload))
-            .post("/Groups")
-        if (response.statusCode() == 201) {
-            String id = response.jsonPath().getString("id")
-            if (id) createdGroupIds << id
-        }
-        return response
     }
 
     // RFC 7644 section 3.5.1 (Replacing with PUT), MUST, lines 1661-1663

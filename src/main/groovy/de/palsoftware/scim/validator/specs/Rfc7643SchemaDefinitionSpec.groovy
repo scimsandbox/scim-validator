@@ -383,36 +383,12 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
             throw new TestAbortedException("Server declares no writable single-valued immutable attribute on User/Group")
         }
         String attrName = target.name as String
-        String attrType = target.type as String
         String endpoint = target.endpoint as String
-        Object v1
-        Object v2
-        if (attrType == "boolean") {
-            v1 = true
-            v2 = false
-        } else if (attrType == "integer") {
-            v1 = 101
-            v2 = 202
-        } else if (attrName == "userName") {
-            v1 = "imm1_${uniq()}@test.com"
-            v2 = "imm2_${uniq()}@test.com"
-        } else {
-            v1 = "imm_v1_${uniq()}"
-            v2 = "imm_v2_${uniq()}"
-        }
+        List values = immutableAttrTestValues(target)
+        Object v1 = values[0]
+        Object v2 = values[1]
 
-        Response created
-        if (target.resource == "Group") {
-            Map createPayload = [schemas: [GROUP_SCHEMA], displayName: "imm_grp_${uniq()}"]
-            createPayload.put(attrName, v1)
-            created = scimRequestQuiet().body(JsonOutput.toJson(createPayload)).post("/Groups")
-            if (created.statusCode() == 201) {
-                String gid = created.jsonPath().getString("id")
-                if (gid) createdGroupIds << gid
-            }
-        } else {
-            created = createUser([(attrName): v1])
-        }
+        Response created = createResourceWithTopLevelAttr(target, v1, "imm_grp_")
         assert created.statusCode() == 201 :
             "RFC 7643 7: creating ${target.resource} with immutable attribute '${attrName}' must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
@@ -420,13 +396,9 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         assert created.jsonPath().get(attrName) == v1 :
             "RFC 7643 7: created ${target.resource} should store immutable '${attrName}'='${v1}' but got '${created.jsonPath().get(attrName)}'"
 
-        Map putPayload
-        if (target.resource == "Group") {
-            putPayload = [schemas: [GROUP_SCHEMA], displayName: created.jsonPath().getString("displayName")]
-        } else {
-            putPayload = [schemas: [USER_SCHEMA], userName: created.jsonPath().getString("userName")]
-        }
-        putPayload.put(attrName, v2)
+        Map putPayload = (target.resource == "Group")
+            ? [schemas: [GROUP_SCHEMA], displayName: created.jsonPath().getString("displayName"), (attrName): v2]
+            : [schemas: [USER_SCHEMA], userName: created.jsonPath().getString("userName"), (attrName): v2]
         Response put = scimRequest().body(JsonOutput.toJson(putPayload)).put("${endpoint}/${id}")
         assert put.statusCode() in 400..499 :
             "RFC 7643 7: updating immutable ${target.resource}.${attrName} via PUT must be rejected with 4xx but was ${put.statusCode()}"

@@ -63,39 +63,6 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         }
     }
 
-    private static List immutableTestValues(Map attr) {
-        switch (attr.type) {
-            case "boolean":
-                return [true, false]
-            case "integer":
-                return [101, 202]
-            default:
-                if (attr.name == "userName") {
-                    return ["imm1_${uid8()}@test.com".toString(), "imm2_${uid8()}@test.com".toString()]
-                }
-                return ["imm_v1_${uid8()}".toString(), "imm_v2_${uid8()}".toString()]
-        }
-    }
-
-    private Response createResourceForImmutable(Map attr, Map extra = [:]) {
-        if (attr.resource == "User") {
-            return createUser(extra)
-        }
-        Map payload = [
-            schemas    : [GROUP_SCHEMA],
-            displayName: "patch_imm_${uid8()}".toString()
-        ]
-        payload.putAll(extra)
-        Response response = scimRequestQuiet()
-            .body(JsonOutput.toJson(payload))
-            .post("/Groups")
-        if (response.statusCode() == 201) {
-            String gid = response.jsonPath().getString("id")
-            if (gid) createdGroupIds << gid
-        }
-        return response
-    }
-
     private Response patchResource(String endpoint, String id, List<Map> operations) {
         return scimRequestQuiet()
             .body(JsonOutput.toJson(buildPatchOp(operations)))
@@ -303,10 +270,10 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         Response immPatch = null
         Map immAfter = null
         if (immAttr != null) {
-            List values = immutableTestValues(immAttr)
+            List values = immutableAttrTestValues(immAttr)
             v1 = values[0]
             v2 = values[1]
-            Response createdImm = createResourceForImmutable(immAttr, [(immAttr.name): v1])
+            Response createdImm = createResourceForTarget(immAttr, [(immAttr.name): v1], "patch_imm_")
             assert createdImm.statusCode() == 201 :
                 "Setup: POST ${immAttr.endpoint} with immutable ${immAttr.name} must return 201 but was ${createdImm.statusCode()}: ${createdImm.body().asString().take(300)}"
             String immId = createdImm.jsonPath().getString("id")
@@ -335,7 +302,7 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         if (attr == null) {
             throw new TestAbortedException("Server declares no optional single-valued immutable attribute on User/Group to test PATCH add on unset immutable attribute")
         }
-        Response created = createResourceForImmutable(attr)
+        Response created = createResourceForTarget(attr, [:], "patch_imm_")
         assert created.statusCode() == 201 :
             "Setup: POST ${attr.endpoint} without optional immutable ${attr.name} must return 201 but was ${created.statusCode()}: ${created.body().asString().take(300)}"
         String id = created.jsonPath().getString("id")
@@ -343,7 +310,7 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         if (!unassigned(before[attr.name])) {
             throw new TestAbortedException("Server populated optional immutable attribute ${attr.resource}.${attr.name} with an initial value on create (${before[attr.name]})")
         }
-        def v1 = immutableTestValues(attr)[0]
+        def v1 = immutableAttrTestValues(attr)[0]
 
         when:
         Response r = patchResource(attr.endpoint as String, id, [[op: "add", path: attr.name, value: v1]])
