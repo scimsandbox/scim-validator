@@ -1,0 +1,50 @@
+# Curated implicit requirements for RFC 7643 §2.2 (Attribute Characteristics) and §7 (Schema Definition)
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7643-2.2-imp-97b4cd
+  kind: "implicit"
+  rfc: "7643"
+  section: "2.2"
+  subject: "defaults"
+  level: "MUST"
+  polarity: "positive"
+  quote: "If not otherwise stated in Section 7, SCIM attributes have the following characteristics:"
+  lines: [419, 420]
+  summary: "Schema attributes omitting optional characteristic fields default to required=false, caseExact=false, mutability='readWrite', returned='default', uniqueness='none', and type='string', and explicit boolean characteristics must be JSON booleans."
+  rationale: "RFC 7643 §2.2 normatively defines default attribute characteristics without an upper-case RFC 2119 keyword; servers must expose valid boolean types for explicit flags and honor readWrite/default runtime semantics when mutability or returned is omitted."
+  area: "attribute-model"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643SchemaCharacteristicsImplicitSpec"
+
+- id: RFC7643-7-imp-859ff2
+  kind: "implicit"
+  rfc: "7643"
+  section: "7"
+  subject: "attributes"
+  level: "MUST"
+  polarity: "positive"
+  quote: "Valid values are \"string\", \"boolean\", \"decimal\", \"integer\", \"dateTime\", \"reference\", \"binary\", and \"complex\"."
+  lines: [1717, 1719]
+  summary: "Schema attributes and sub-attributes must use only the RFC 7643 §7 closed vocabularies for type, mutability, returned, uniqueness, and referenceTypes (with referenceTypes restricted to type='reference' and containing only 'external', 'uri', or declared ResourceType names)."
+  rationale: "RFC 7643 §7 defines closed enumerations for type, mutability, returned, uniqueness, and referenceTypes using declarative prose ('Valid values are ...', 'Valid keywords are ...', 'only applicable for attributes that are of type \"reference\"') without upper-case RFC 2119 keywords."
+  area: "schema-definition"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643SchemaCharacteristicsImplicitSpec"
+
+- id: RFC7643-7-imp-9a1eb1
+  kind: "implicit"
+  rfc: "7643"
+  section: "7"
+  subject: "attributes.returned"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The attribute is returned in response to any PUT, POST, or PATCH operations if the attribute was specified by the client (for example, the attribute was modified). The attribute is returned in a SCIM query operation only if specified in the \"attributes\" parameter."
+  lines: [1808, 1812]
+  summary: "Attributes declared with returned='request' must be echoed in POST/PUT/PATCH responses when specified by the client, omitted from default GET responses, and included when requested via the 'attributes' query parameter."
+  rationale: "RFC 7643 §7 normatively defines runtime returnability semantics for returned='request' in declarative prose without upper-case RFC 2119 keywords."
+  area: "schema-definition"
+  capability: "core"
+  disposition: "optional"
+  spec_class: "Rfc7643SchemaCharacteristicsImplicitSpec"

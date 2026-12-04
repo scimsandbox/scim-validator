@@ -7,6 +7,7 @@ import de.palsoftware.scim.validator.base.spec.SpecRef
 import de.palsoftware.scim.validator.base.CapabilityState
 import groovy.json.JsonOutput
 import io.restassured.response.Response
+import org.opentest4j.TestAbortedException
 
 /**
  * RFC 7644: SCIM Protocol
@@ -334,12 +335,13 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     // Resources such as Groups may be very large; hence, implementers SHOULD support HTTP PATCH [RFC5789] to enable partial resource modifications.
     @SpecRef("RFC7644-3.5-dff148")
     def "RFC7644-3.5-dff148: Resources such as Groups may be very large; hence, implementers SHOULD support HTTP PATCH [RFC5789] to..."() {
-        given: "a group to modify partially"
-        Response created = createGroup("res_dff1_${uniq()}")
-        String id = created.jsonPath().getString("id")
-
-        expect: "the server advertises PATCH and honors it"
+        expect: "the server advertises PATCH support before modifying a Group"
         assert isPatchSupported() : "RFC 7644 3.5: implementers SHOULD support HTTP PATCH (ServiceProviderConfig patch.supported is not true)"
+
+        and: "PATCH works on a Group resource"
+        Response created = createGroup("res_dff1_${uniq()}")
+        assert created.statusCode() == 201 : "RFC 7644 3.3: POST /Groups must return 201 but was ${created.statusCode()}"
+        String id = created.jsonPath().getString("id")
         String newName = "res_dff1_new_${uniq()}"
         Response patch = scimRequest()
             .body(JsonOutput.toJson(buildPatchOp([[op: "replace", path: "displayName", value: newName]])))
@@ -465,16 +467,20 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         given: "a user with a value in a readWrite attribute (title)"
         String id = createFullUser(title: "Original Title").jsonPath().getString("id")
         Map body = scimRequest().get("/Users/${id}").jsonPath().getMap("")
+        assert body.title == "Original Title"
         body.remove("title")
 
         when: "title is omitted from the PUT"
         Response put = scimRequest().body(JsonOutput.toJson(body)).put("/Users/${id}")
 
-        then: "the existing value was cleared or replaced by a default, not kept"
+        then: "PUT returns 200 and PUT response agrees with GET; retaining existing value aborts because clearing/defaulting is MAY"
         assert put.statusCode() == 200 : "RFC 7644 3.5.1: PUT must return 200 but was ${put.statusCode()}"
         Map stored = scimRequest().get("/Users/${id}").jsonPath().getMap("")
-        assert stored.title != "Original Title" :
-            "RFC 7644 3.5.1: non-asserted title must be cleared or defaulted, but the existing value was kept"
+        assert stored.title == put.jsonPath().get("title") :
+            "RFC 7644 3.5.1: PUT response title (${put.jsonPath().get('title')}) must agree with GET stored title (${stored.title})"
+        if (stored.title == "Original Title") {
+            throw new TestAbortedException("Server retains omitted readWrite attribute on PUT (clearing/defaulting is MAY per RFC 7644 3.5.1)")
+        }
     }
 
     // RFC 7644 section 3.5.1 (Replacing with PUT), MAY, lines 1654-1657
@@ -496,6 +502,57 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         Map stored = scimRequest().get("/Users/${id}").jsonPath().getMap("")
         assert stored.title == null : "RFC 7644 3.5.1: title set to null must be cleared but was ${stored.title}"
         assert !stored.emails : "RFC 7644 3.5.1: emails set to [] must be cleared but was ${stored.emails}"
+    }
+
+    // RFC 7644 section 3.5.1 (Replacing with PUT), MUST, lines 1659-1661
+    // If one or more values are already set for the attribute, the input value(s) MUST match,
+    @SpecRef("RFC7644-3.5.1-2e5206")
+    def "RFC7644-3.5.1-2e5206: immutable: If one or more values are already set for the attribute, the input value(s) MUST match,"() {
+        given: "a writable single-valued immutable attribute declared on User or Group"
+        Map ctx = setupImmutableResourceForPutTest()
+        Map attr = ctx.attr as Map
+        String id = ctx.id as String
+        def v1 = ctx.v1
+        def v2 = ctx.v2
+        Map body = ctx.body as Map
+
+        when: "PUT supplies the matching immutable value V1"
+        body[attr.name] = v1
+        Response putMatch = scimRequest().body(JsonOutput.toJson(body)).put("${attr.endpoint}/${id}")
+
+        then: "matching PUT succeeds (200) and keeps V1"
+        assert putMatch.statusCode() == 200 :
+            "RFC 7644 3.5.1: PUT with matching immutable ${attr.resource}.${attr.name} must return 200 but was ${putMatch.statusCode()}"
+        assert scimRequest().get("${attr.endpoint}/${id}").jsonPath().get(attr.name) == v1 :
+            "RFC 7644 3.5.1: immutable ${attr.resource}.${attr.name} must remain ${v1} after matching PUT"
+
+        when: "PUT supplies a mismatched immutable value V2"
+        Map mismatchBody = scimRequest().get("${attr.endpoint}/${id}").jsonPath().getMap("")
+        mismatchBody[attr.name] = v2
+        Response putMismatch = scimRequest().body(JsonOutput.toJson(mismatchBody)).put("${attr.endpoint}/${id}")
+
+        then: "mismatched PUT is rejected with 4xx and stored value remains V1"
+        assert putMismatch.statusCode() in 400..499 :
+            "RFC 7644 3.5.1: PUT changing immutable ${attr.resource}.${attr.name} from ${v1} to ${v2} must be rejected with 4xx but was ${putMismatch.statusCode()}"
+        assert scimRequest().get("${attr.endpoint}/${id}").jsonPath().get(attr.name) == v1 :
+            "RFC 7644 3.5.1: immutable ${attr.resource}.${attr.name} must remain ${v1} after rejected PUT"
+    }
+
+    // RFC 7644 section 3.5.1 (Replacing with PUT), SHOULD, lines 1659-1661
+    // or HTTP status code 400 SHOULD be returned with a "scimType" error code of "mutability".
+    @SpecRef("RFC7644-3.5.1-019f75")
+    def "RFC7644-3.5.1-019f75: immutable: or HTTP status code 400 SHOULD be returned with a 'scimType' error code of 'mutability'."() {
+        given: "a resource with an already-set single-valued immutable attribute"
+        Map ctx = setupImmutableResourceForPutTest()
+        Map attr = ctx.attr as Map
+        Map body = ctx.body as Map
+
+        when: "PUT supplies a mismatched value V2 for the immutable attribute"
+        body[attr.name] = ctx.v2
+        Response put = scimRequest().body(JsonOutput.toJson(body)).put("${attr.endpoint}/${ctx.id}")
+
+        then: "HTTP 400 with SCIM error scimType='mutability' SHOULD be returned"
+        assertScimError(put, 400, "mutability")
     }
 
     // RFC 7644 section 3.5.1 (Replacing with PUT), MUST, lines 1661-1663

@@ -200,6 +200,29 @@ class Rfc7644FormatsSpec extends ScimBaseSpec {
         Map ex = parseJson(excluded, "excludedAttributes response")
         assert ex.id == id && ex.userName == u.userName : "RFC 7644 3.9: excludedAttributes must keep the other default attributes"
         assert !ex.containsKey("title") && !ex.containsKey("emails") : "RFC 7644 3.9: excludedAttributes=title,emails must remove them, got ${ex.keySet()}"
+
+        and: "sending mutually exclusive attributes and excludedAttributes together returns 400 SCIM Error or 200 enforcing at least one projection parameter (never 5xx)"
+        Response baseline = scimRequest().get("/Users/${id}")
+        assert baseline.statusCode() == 200 : "RFC 7644 3.4.1: baseline GET before mutual-exclusion probe must return 200 but was ${baseline.statusCode()}"
+        Map baselineMap = parseJson(baseline, "baseline GET response") as Map
+        assert baselineMap.containsKey("title") && baselineMap.containsKey("displayName") :
+            "RFC 7644 3.9: setup user must have both title and displayName populated before mutual-exclusion probe, got ${baselineMap.keySet()}"
+
+        Response conflict = scimRequest()
+            .queryParam("attributes", "userName,title")
+            .queryParam("excludedAttributes", "title")
+            .get("/Users/${id}")
+        assert conflict.statusCode() in [200, 400] :
+            "RFC 7644 3.9: GET with both attributes and excludedAttributes MUST return 200 or 400 (never 5xx), but was ${conflict.statusCode()}: ${conflict.asString()?.take(200)}"
+        if (conflict.statusCode() == 400) {
+            assertScimError(conflict, 400)
+        } else {
+            Map m = parseJson(conflict, "attributes+excludedAttributes conflict response") as Map
+            assert m.id == id && m.userName == u.userName :
+                "RFC 7644 3.9: 200 response to attributes+excludedAttributes must include minimum set (id) and userName, got ${m.keySet()}"
+            assert !m.containsKey("displayName") || !m.containsKey("title") :
+                "RFC 7644 3.9: 200 response to attributes=userName,title&excludedAttributes=title must apply attributes (omit displayName) or excludedAttributes (omit title), got ${m.keySet()}"
+        }
     }
 
     // RFC 7644 section 3.9 (Additional Operation Response Parameters), MUST, lines 3593-3597

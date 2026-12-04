@@ -1,0 +1,50 @@
+# Curated implicit requirements for RFC 7643 §5, §6, and §7 read-only discovery endpoints
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7643-5-imp-42f2a3
+  kind: "implicit"
+  rfc: "7643"
+  section: "5"
+  subject: "ServiceProviderConfig.readOnly"
+  level: "MUST"
+  polarity: "negative"
+  quote: "All attributes have a mutability of \"readOnly\"."
+  lines: [1486, 1486]
+  summary: "The /ServiceProviderConfig singleton discovery resource is read-only: non-destructive unchanged-snapshot POST, unchanged-snapshot PUT, and unchanged-value no-op PATCH requests must be rejected with HTTP 400, 403, 404, 405, or 501 (never 2xx or 500), leaving follow-up GET unchanged."
+  rationale: "RFC 7643 §5 states that all attributes of ServiceProviderConfig have a mutability of 'readOnly' without an upper-case RFC 2119 keyword; servers must reject write attempts against /ServiceProviderConfig."
+  area: "discovery-readonly"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643DiscoveryReadonlyImplicitSpec"
+
+- id: RFC7643-6-imp-1e55bf
+  kind: "implicit"
+  rfc: "7643"
+  section: "6"
+  subject: "ResourceType.readOnly"
+  level: "MUST"
+  polarity: "negative"
+  quote: "Resource type resources are READ-ONLY and identified using the following schema URI: \"urn:ietf:params:scim:schemas:core:2.0:ResourceType\"."
+  lines: [1605, 1607]
+  summary: "The /ResourceTypes discovery endpoint is read-only: non-destructive unique-URI dummy POST /ResourceTypes, unchanged-snapshot PUT /ResourceTypes/User, and unchanged-value no-op PATCH /ResourceTypes/User requests must be rejected with HTTP 400, 403, 404, 405, or 501 (never 2xx or 500), leaving follow-up GET responses unchanged."
+  rationale: "RFC 7643 §6 states that ResourceType resources are READ-ONLY without an upper-case RFC 2119 keyword; servers must reject creation and modification probes against /ResourceTypes."
+  area: "discovery-readonly"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643DiscoveryReadonlyImplicitSpec"
+
+- id: RFC7643-7-imp-737695
+  kind: "implicit"
+  rfc: "7643"
+  section: "7"
+  subject: "Schema.readOnly"
+  level: "MUST"
+  polarity: "negative"
+  quote: "\"Schema\" resources are not modifiable, and their associated attributes have a mutability of \"readOnly\"."
+  lines: [1669, 1670]
+  summary: "The /Schemas discovery endpoint is read-only: non-destructive unique-URI dummy POST /Schemas, unchanged-snapshot PUT /Schemas/{USER_SCHEMA}, and unchanged-value no-op PATCH /Schemas/{USER_SCHEMA} requests must be rejected with HTTP 400, 403, 404, 405, or 501 (never 2xx or 500), leaving follow-up GET responses unchanged."
+  rationale: "RFC 7643 §7 states that Schema resources are not modifiable and their attributes have mutability 'readOnly' without an upper-case RFC 2119 keyword; servers must reject creation and modification probes against /Schemas."
+  area: "discovery-readonly"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643DiscoveryReadonlyImplicitSpec"

@@ -1,0 +1,34 @@
+# Curated implicit requirements for RFC 7643 §4.1 (Core "User" Resource Schema)
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7643-4.1-imp-596ef2
+  kind: "implicit"
+  rfc: "7643"
+  section: "4.1"
+  subject: "singular-attributes"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The core schema for \"User\" is identified using the following schema URI: \"urn:ietf:params:scim:schemas:core:2.0:User\". The following attributes are defined in addition to the core schema attributes:"
+  lines: [1023, 1026]
+  summary: "The core User schema must declare userName as a singular string, any other declared §4.1.1 singular attributes and name sub-attributes must match their normative SCIM data types and multiValued=false (honoring §2.2 defaults), and declared writable singular attributes among userType, preferredLanguage, timezone, profileUrl, title, and active must round-trip via POST and GET."
+  rationale: "RFC 7643 §4.1.1 defines the data types and singular plurality of core User attributes (including userName, name sub-attributes, profileUrl as reference, active as boolean, and string profile fields) via declarative prose without upper-case RFC 2119 keywords. Characteristic rules already owned by keyword entries (userName required/caseExact/uniqueness and password writeOnly/never) are intentionally not duplicated here."
+  area: "schema-conformance"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643UserSchemaImplicitSpec"
+
+- id: RFC7643-4.1.2-imp-cf40b1
+  kind: "implicit"
+  rfc: "7643"
+  section: "4.1.2"
+  subject: "multi-valued-attributes"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The following multi-valued attributes are defined."
+  lines: [1241, 1241]
+  summary: "Every declared §4.1.2 User multi-valued attribute (emails, phoneNumbers, ims, photos, addresses, groups, entitlements, roles, x509Certificates) must have type='complex' and multiValued=true with declared sub-attributes matching their normative SCIM types and multiValued=false (honoring §2.2 defaults), and declared writable entitlements and roles must round-trip via POST and GET."
+  rationale: "RFC 7643 §4.1.2 defines the complex multi-valued structure and sub-attribute data types (including photos.value as reference, groups.$ref as reference, x509Certificates.value as binary, primary as boolean, and string sub-attributes) via declarative prose without upper-case RFC 2119 keywords. The readOnly mutability rule on groups is intentionally owned by RFC7643-4.1.2-1c156a and not duplicated here."
+  area: "schema-conformance"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7643UserSchemaImplicitSpec"

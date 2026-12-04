@@ -135,7 +135,8 @@ can read the files correctly. The essentials:
 ## 6. What is not covered
 
 - **Rules without an upper-case keyword** ("has a mutability of readOnly", lower-case "must"):
-  see `NOTES.md`.
+  kept out of the deterministic keyword extraction; curated separately in `src/main/resources/spec/implicit/`
+  (see section 6d and `NOTES.md`).
 - **Cross-RFC amendments** are tracked separately (section 6a), not inside the normative files.
 - **Non-Verified errata.**
 - **Judgment about inconsistencies or ambiguity.** Only mechanical flags exist (`errata`,
@@ -214,10 +215,54 @@ exactly one `@SpecRef("<id>")` and, if the capability is not `core`, `@RequiresC
 A skeleton is `@Ignore`d, so it reports as skipped until its body is written and the `@Ignore` removed.
 Requirements with `disposition: na` get no feature. The generator never rewrites a class that exists
 (the files are edited by hand afterwards); it only appends skeletons for requirements that have none.
-`check_spec_coverage.py` fails on: a missing or doubled `@SpecRef`, an id not in the catalog, a display name
-that does not start with the id, a feature in the wrong class, a capability that differs from the catalog,
-a requirement without a feature (or an `na` one with a feature). It also counts implemented features
-against skeletons. Tested by altering each of these in turn.
+`check_spec_coverage.py` loads both the 4 generated keyword catalogs and any curated implicit catalogs
+under `src/main/resources/spec/implicit/*-requirements.yaml`, scans both `Rfc[0-9]*Spec.groovy` and
+`ScimImplicit*Spec.groovy`, and fails on: a missing or doubled `@SpecRef`, an id not in the catalog,
+a display name that does not start with the id, a feature in the wrong class (`Rfc<rfc><Area>Spec` for
+keyword entries, or `entry["spec_class"]` for implicit entries), a capability that differs from the
+catalog, a requirement without a feature (or an `na` one with a feature). It reports separate keyword
+vs implicit totals (implemented features against skeletons).
+
+## 6d. Curated implicit requirements catalog (`check_implicit_requirements.py`)
+
+Rules stated in RFC prose without an upper-case RFC 2119 keyword (and cross-cutting interoperability
+checks not anchored to a single RFC sentence) live alongside the deterministic keyword catalogs in
+`src/main/resources/spec/implicit/*-requirements.yaml` without altering the deterministic extraction
+pipeline.
+
+```
+python3 -I check_implicit_requirements.py
+python3 -I check_implicit_requirements.py --compute-id --rfc 7643 --section 2.2 --subject mutability --quote "..."
+python3 -I check_implicit_requirements.py --compute-id --rfc none --area schema-conformance --subject user-roundtrip
+```
+
+- **Format:** YAML list of mappings using unquoted `- id: <id>` and JSON-double-quoted scalar values
+  (matching `rfcNNNN-requirements.yaml`).
+- **Deterministic IDs (`rfc_config.implicit_digest`):**
+  - RFC-traced (`rfc` in `7643`, `7644`, `9865`, `9967`): `RFC<rfc>-<section>-imp-<hash6>`, where
+    `<hash6>` is the first 6 hex digits of `sha256("{rfc}|{section}|implicit|{subject}|{norm_quote}")`
+    (with `|#N` on collision).
+  - Non-RFC (`rfc: "none"`, `section: ""`, `quote: ""`, no `lines`/`in_table`): `IMP-<area>-<hash6>`,
+    where `<hash6>` is the first 6 hex digits of `sha256("none||implicit|{area}|{subject}")`. The
+    stable kebab-case `subject` key (`^[a-z0-9][a-z0-9._-]*$`) is hashed rather than `summary`, so
+    editorial improvements to `summary` never orphan IDs or stored results.
+- **Required fields:** `kind: "implicit"`, `rfc`, `section`, `subject`, `level`, `polarity`, `quote`,
+  `lines` (when `rfc != "none"`), `summary`, `rationale` (non-blank explanation of why the implicit
+  rule exists), `area` (from `rfc_config.AREAS`), `capability` (from `rfc_config.CAPABILITIES`),
+  `disposition` (`tested | optional | na | gap`, with `reason` iff `na`), and `spec_class` matching
+  `^(Rfc\d+\w+Implicit|ScimImplicit\w+)Spec$`.
+- **No keyword duplication:** `check_implicit_requirements.py` mechanically rejects any `rfc != "none"`
+  entry whose `quote` contains an upper-case RFC 2119 keyword (`MUST`, `MUST NOT`, `SHALL`,
+  `SHALL NOT`, `REQUIRED`, `SHOULD`, `SHOULD NOT`, `RECOMMENDED`, `NOT RECOMMENDED`, `MAY`,
+  `OPTIONAL`). Those sentences belong exclusively in the deterministic keyword catalogs.
+- **Implicit normative level mapping convention:**
+  - `MUST`: explicit structural/semantic definitions in the RFC where violation breaks SCIM
+    interoperability or schema validity (closed keyword vocabularies, §2.2 defaults, read-only
+    discovery endpoints, filter operator semantics, error codes, ETag/mutation semantics).
+  - `SHOULD`: expected behaviors where compliant servers may legitimately differ.
+  - `MAY`: purely optional probes.
+  - Any requirement whose test can throw `TestAbortedException` depending on server configuration or
+    deployment environment uses `disposition: "optional"` (or `level: "MAY"`).
 
 ## 7. Files in this folder
 
@@ -231,8 +276,10 @@ against skeletons. Tested by altering each of these in turn.
 | `normative.schema.json` | description of the fields of the JSON |
 | `find_amendment_candidates.py`, `amendment-candidates.json` | amendment candidates (generated) |
 | `check_amendments.py`, `amendments.json`, `amendments.schema.json` | curated amendments, their validator and schema |
-| `generate_requirements.py`, `check_requirements.py`, `../src/main/resources/spec/rfcNNNN-requirements.yaml` | generated requirements catalog, its checker |
-| `generate_skeletons.py`, `check_spec_coverage.py` | Spock spec classes (one feature per requirement) and their 1:1 checker |
+| `generate_requirements.py`, `check_requirements.py`, `../src/main/resources/spec/rfcNNNN-requirements.yaml` | generated keyword requirements catalog and its checker |
+| `check_implicit_requirements.py`, `../src/main/resources/spec/implicit/*-requirements.yaml` | curated implicit requirements catalog and its checker / `--compute-id` helper |
+| `generate_skeletons.py` | Spock spec class generator for keyword catalogs (`Rfc<rfc><Area>Spec`, one feature per requirement) |
+| `check_spec_coverage.py` | 1:1 catalog-to-spec coverage checker across both keyword and implicit catalogs (default or per-RFC) |
 | `suggest_quotes.py`, `quote-suggestions-rfc7643.json` | scoring helper that proposes which RFC sentence an old catalog entry stands for (to fill `legacy_ids`; only suggests) |
-| `NOTES.md` | scope decisions, open items, cross-RFC amendments |
+| `NOTES.md` | scope decisions, implicit rules convention, cross-RFC amendments |
 | `SHA256SUMS` | checksums |

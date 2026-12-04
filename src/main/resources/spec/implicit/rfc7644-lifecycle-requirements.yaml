@@ -1,0 +1,35 @@
+# Curated implicit requirements for RFC 7644 §3.5.1/§3.12 and RFC 7643 §3.1 resource lifecycle
+# Validated by spec-sources/check_implicit_requirements.py and spec-sources/check_spec_coverage.py.
+
+- id: RFC7644-3.12-imp-003be8
+  kind: "implicit"
+  rfc: "7644"
+  section: "3.12"
+  subject: "invalidValue"
+  level: "MUST"
+  polarity: "negative"
+  quote: "A required value was missing, or the value specified was not compatible with the operation or attribute type (see Section 2.2 of [RFC7643]), or resource schema (see Section 4 of [RFC7643])."
+  lines: [3880, 3888]
+  in_table: true
+  summary: "PUT requests omitting a required attribute (User.userName or Group.displayName) must be rejected with HTTP 400 and a SCIM Error body (scimType omitted or 'invalidValue'/'invalidSyntax'), leaving stored values intact."
+  rationale: "RFC 7644 §3.5.1 states that clients must specify required attributes in PUT requests (client-side), while RFC 7644 §3.12 Table 9 normatively defines server-side 400 error handling ('A required value was missing' for PUT Section 3.5.1) without an upper-case RFC 2119 keyword."
+  area: "resources"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7644LifecycleImplicitSpec"
+
+- id: RFC7643-3.1-imp-6f94eb
+  kind: "implicit"
+  rfc: "7643"
+  section: "3.1"
+  subject: "meta.lastModified"
+  level: "MUST"
+  polarity: "positive"
+  quote: "The most recent DateTime that the details of this resource were updated at the service provider."
+  lines: [922, 923]
+  summary: "A resource's meta.lastModified timestamp must advance after mutating PUT (and PATCH when supported) operations while meta.created remains unchanged."
+  rationale: "RFC 7643 §3.1 normatively defines meta.lastModified as the most recent DateTime the resource was updated without an upper-case RFC 2119 keyword (whereas RFC7643-3.1-0da14a only covers initial equality with meta.created)."
+  area: "common-attributes"
+  capability: "core"
+  disposition: "tested"
+  spec_class: "Rfc7644LifecycleImplicitSpec"

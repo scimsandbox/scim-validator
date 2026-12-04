@@ -19,8 +19,13 @@ import io.restassured.specification.RequestSpecification
 import groovy.json.JsonOutput
 import net.datafaker.Faker
 import org.apache.http.impl.client.DefaultHttpClient
+import org.opentest4j.TestAbortedException
 import spock.lang.Shared
 import spock.lang.Specification
+
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 /**
  * Abstract base class for all SCIM 2.0 compliance test specifications.
@@ -322,8 +327,14 @@ abstract class ScimBaseSpec extends Specification {
         return value != null && !value.isBlank()
     }
 
+    static RestAssuredConfig restAssuredConfigOverride = null
+
+    protected static RestAssuredConfig activeRestAssuredConfig() {
+        return restAssuredConfigOverride ?: SCIM_REST_ASSURED_CONFIG
+    }
+
     protected static void configureRestAssured() {
-        RestAssured.config = SCIM_REST_ASSURED_CONFIG
+        RestAssured.config = activeRestAssuredConfig()
     }
 
     protected static RequestLoggingFilter createRedactingRequestLoggingFilter(PrintStream stream = System.out) {
@@ -537,7 +548,7 @@ abstract class ScimBaseSpec extends Specification {
     protected RequestSpecification scimRequest() {
         RuntimeState currentState = state()
         RequestSpecification req = RestAssured.given()
-            .config(SCIM_REST_ASSURED_CONFIG)
+            .config(activeRestAssuredConfig())
             .baseUri(currentState.scimApiUrl)
             .basePath(currentState.basePath)
             .filter(new ScimExchangeCaptureFilter())
@@ -561,7 +572,7 @@ abstract class ScimBaseSpec extends Specification {
     protected static RequestSpecification scimRequestQuiet() {
         RuntimeState currentState = state()
         return RestAssured.given()
-            .config(SCIM_REST_ASSURED_CONFIG)
+            .config(activeRestAssuredConfig())
             .baseUri(currentState.scimApiUrl)
             .basePath(currentState.basePath)
             .filter(new ScimExchangeCaptureFilter())
@@ -885,5 +896,228 @@ abstract class ScimBaseSpec extends Specification {
 
     protected static String uniq(String prefix = "test") {
         return uniqueTag(prefix)
+    }
+
+    /**
+     * Finds a writable, top-level, single-valued attribute declared with mutability="immutable"
+     * on the User or Group schema (excluding multi-valued Group.members).
+     * Returns [resource: "User"|"Group", endpoint: "/Users"|"/Groups", schema: ..., name: ..., type: ...]
+     * or null if the server declares none.
+     */
+    protected Map findSingleValuedImmutableAttribute(boolean requireOptional = false) {
+        List<Map<String, String>> candidates = [
+            [resource: "User", endpoint: "/Users", schema: USER_SCHEMA],
+            [resource: "Group", endpoint: "/Groups", schema: GROUP_SCHEMA]
+        ]
+        for (Map<String, String> candidate : candidates) {
+            try {
+                Response response = scimRequestQuiet().get("/Schemas/${candidate.schema}")
+                if (response.statusCode() != 200) {
+                    continue
+                }
+                def attributes = response.jsonPath().get("attributes")
+                if (!(attributes instanceof List)) {
+                    continue
+                }
+                for (def attr : attributes) {
+                    if (!(attr instanceof Map)) {
+                        continue
+                    }
+                    String name = attr.name?.toString()?.trim()
+                    if (!name) {
+                        continue
+                    }
+                    String mutability = attr.mutability?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+                    String returned = effectiveAttrReturned(attr).trim().toLowerCase(Locale.ROOT)
+                    boolean multiValued = asBoolean(attr.multiValued, false)
+                    String type = attr.type?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+                    boolean required = asBoolean(attr.required, false)
+                    if (mutability == "immutable"
+                        && !multiValued
+                        && !(returned in ["never", "request"])
+                        && (type in ["string", "boolean", "integer"])
+                        && (!requireOptional || !required)) {
+                        return [
+                            resource: candidate.resource,
+                            endpoint: candidate.endpoint,
+                            schema  : candidate.schema,
+                            name    : name,
+                            type    : type
+                        ]
+                    }
+                }
+            } catch (Exception ignored) {
+                // Continue probing remaining candidate schemas
+            }
+        }
+        return null
+    }
+
+    /**
+     * Fetches the full /Schemas Resources list, asserting HTTP 200 and non-empty Resources.
+     */
+    protected List<Map> fetchSchemaResources() {
+        Response r = scimRequest().get("/Schemas")
+        assert r.statusCode() == 200 : "RFC 7644 4: GET /Schemas must return 200 but was ${r.statusCode()}"
+        List<Map> resources = r.jsonPath().getList("Resources")
+        assert resources != null && !resources.isEmpty() : "RFC 7644 4: GET /Schemas must list supported schemas"
+        return resources
+    }
+
+    /**
+     * Fetches a specific schema resource by URN from /Schemas.
+     */
+    protected Map fetchSchemaById(String schemaId, String rfcRef) {
+        Map schema = fetchSchemaResources().find { it.id == schemaId }
+        assert schema != null : "${rfcRef}: /Schemas must include schema ${schemaId}"
+        return schema
+    }
+
+    /**
+     * Flattens all top-level and nested sub-attributes across the given schema resources.
+     */
+    protected static List<Map> flattenSchemaAttributes(List<Map> schemas) {
+        List<Map> out = []
+        schemas.each { Map s -> walkSchemaAttrs(s.id as String, s.attributes as List<Map>, s.id as String, 1, out) }
+        return out
+    }
+
+    private static void walkSchemaAttrs(String schemaId, List<Map> attrs, String prefix, int depth, List<Map> out) {
+        attrs?.each { Map a ->
+            String path = "${prefix}:${a.name}"
+            out << [schema: schemaId, path: path, depth: depth, attr: a]
+            if (a.subAttributes instanceof List) {
+                walkSchemaAttrs(schemaId, a.subAttributes as List<Map>, path, depth + 1, out)
+            }
+        }
+    }
+
+    protected static Map findSchemaAttr(List<Map> attrs, String name) {
+        return attrs?.find { Map a -> a.name?.toString()?.equalsIgnoreCase(name) }
+    }
+
+    protected static String effectiveAttrType(Map attr) {
+        return attr.containsKey("type") ? (attr.type as String) : "string"
+    }
+
+    protected static boolean effectiveAttrMultiValued(Map attr) {
+        if (!attr.containsKey("multiValued")) {
+            return false
+        }
+        assert attr.multiValued instanceof Boolean :
+            "RFC 7643 7: ${attr.name}.multiValued must be a Boolean but was ${attr.multiValued?.getClass()?.simpleName} (${attr.multiValued})"
+        return attr.multiValued as Boolean
+    }
+
+    protected static String effectiveAttrMutability(Map attr) {
+        return attr.containsKey("mutability") ? (attr.mutability as String) : "readWrite"
+    }
+
+    protected static String effectiveAttrReturned(Map attr) {
+        return attr.containsKey("returned") ? (attr.returned as String) : "default"
+    }
+
+    protected static boolean isWritableSchemaAttr(Map attr) {
+        String mut = effectiveAttrMutability(attr)
+        return mut != "readOnly" && mut != "writeOnly"
+    }
+
+    protected static void assertAttrTypeAndPlurality(Map attr, String path, String expectedType, boolean expectedMultiValued, String rfcRef) {
+        String actualType = effectiveAttrType(attr)
+        assert actualType == expectedType :
+            "${rfcRef}: ${path} must have effective type='${expectedType}' but was '${actualType}'"
+        boolean actualMultiValued = effectiveAttrMultiValued(attr)
+        assert actualMultiValued == expectedMultiValued :
+            "${rfcRef}: ${path} must have multiValued=${expectedMultiValued} but was ${actualMultiValued}"
+    }
+
+    protected Map fetchUserDocument(String userId) {
+        Response r = scimRequest().get("/Users/${userId}")
+        assert r.statusCode() == 200 : "RFC 7644 3.4.1: GET /Users/${userId} must return 200 but was ${r.statusCode()}"
+        return r.jsonPath().getMap("")
+    }
+
+    protected static List immutableAttrTestValues(Map attr) {
+        switch (attr.type) {
+            case "boolean":
+                return [true, false]
+            case "integer":
+                return [101, 202]
+            default:
+                return ["imm_v1_${uniqueTag('im')}@test.com".toString(), "imm_v2_${uniqueTag('im')}@test.com".toString()]
+        }
+    }
+
+    protected Response createResourceForTarget(Map attr, Map extra = [:], String groupPrefix = "res_imm_") {
+        if (attr.resource == "User") {
+            return createUser(extra)
+        }
+        Map payload = [
+            schemas    : [GROUP_SCHEMA],
+            displayName: "${groupPrefix}${uniqueTag('g')}".toString()
+        ]
+        payload.putAll(extra)
+        Response response = scimRequestQuiet()
+            .body(JsonOutput.toJson(payload))
+            .post("/Groups")
+        if (response.statusCode() == 201) {
+            String id = response.jsonPath().getString("id")
+            if (id) {
+                createdGroupIds << id
+            }
+        }
+        return response
+    }
+
+    protected Response createResourceWithTopLevelAttr(Map attr, Object value, String groupPrefix = "res_imm_") {
+        return createResourceForTarget(attr, [(attr.name): value], groupPrefix)
+    }
+
+    protected Map setupImmutableResourceForPutTest() {
+        Map attr = findSingleValuedImmutableAttribute()
+        if (attr == null) {
+            throw new TestAbortedException("Server declares no writable single-valued immutable attribute on User/Group")
+        }
+        List values = immutableAttrTestValues(attr)
+        def v1 = values[0]
+        def v2 = values[1]
+        Response created = createResourceWithTopLevelAttr(attr, v1)
+        assert created.statusCode() == 201 : "RFC 7644 3.3: POST ${attr.endpoint} must return 201 but was ${created.statusCode()}"
+        String id = created.jsonPath().getString("id")
+        Map body = scimRequest().get("${attr.endpoint}/${id}").jsonPath().getMap("")
+        if (body[attr.name] != v1) {
+            throw new TestAbortedException("Server did not persist client-supplied immutable ${attr.resource}.${attr.name}='${v1}' (got '${body[attr.name]}'); may be server-assigned")
+        }
+        return [attr: attr, id: id, v1: v1, v2: v2, body: body]
+    }
+
+    /**
+     * Returns true iff the host is loopback, link-local, RFC 1918 site-local,
+     * IPv6 unique-local (fc00::/7), or a local-only hostname (localhost, *.local, *.internal).
+     */
+    protected static boolean isLocalOrPrivateHost(String host) {
+        if (host == null || host.isBlank()) {
+            return false
+        }
+        String h = host.trim()
+        if (h.startsWith("[") && h.endsWith("]")) {
+            h = h.substring(1, h.length() - 1).trim()
+        }
+        if (h.isEmpty()) {
+            return false
+        }
+        h = h.toLowerCase(Locale.ROOT)
+        if (h == "localhost" || h.endsWith(".local") || h.endsWith(".internal")) {
+            return true
+        }
+        try {
+            InetAddress addr = InetAddress.getByName(h)
+            return addr.isLoopbackAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isLinkLocalAddress()
+                || (addr instanceof Inet6Address && ((addr.address[0] & 0xfe) == 0xfc))
+        } catch (UnknownHostException ignored) {
+            return false
+        }
     }
 }
