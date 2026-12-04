@@ -14,7 +14,9 @@ import io.restassured.response.Response
  * - /ServiceProviderConfig (singleton): unchanged snapshot for POST and PUT; unchanged-value no-op PATCH.
  * - /ResourceTypes and /Schemas (collections): unique urn:example:scim:validator:probe:... dummy POST;
  *   unchanged snapshot for PUT; unchanged-value no-op PATCH.
- * - DELETE is intentionally NOT probed on discovery resources.
+ * - DELETE is intentionally NOT probed on discovery resources. Note: if a non-compliant server
+ *   unexpectedly accepts a dummy probe POST on /ResourceTypes or /Schemas, the test fails and
+ *   intentionally does not issue DELETE against discovery endpoints.
  */
 class Rfc7643DiscoveryReadonlyImplicitSpec extends ScimBaseSpec {
 

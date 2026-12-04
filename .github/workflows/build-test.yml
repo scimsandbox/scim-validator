@@ -38,6 +38,22 @@ jobs:
           java-version: "17"
           cache: maven
 
+      - name: Verify spec catalogs and coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for rfc in 7643 7644 9865 9967; do
+            python3 -I spec-sources/check_extraction.py "${rfc}"
+            python3 -I spec-sources/check_requirements.py "${rfc}"
+          done
+          python3 -I spec-sources/check_amendments.py
+          python3 -I spec-sources/check_implicit_requirements.py
+          python3 -I spec-sources/check_spec_coverage.py
+          for rfc in 7643 7644 9865 9967; do
+            python3 -I spec-sources/check_spec_coverage.py "${rfc}"
+          done
+
       - name: Build and test
         shell: bash
         run: |

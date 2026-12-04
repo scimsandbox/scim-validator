@@ -61,26 +61,43 @@ def features(path):
 
 
 def main():
-    catalog = {}
-    for rfc in RFCS:
+    all_rfcs = ["7643", "7644", "9865", "9967"]
+    lookup = {}
+    expected = {}
+
+    for rfc in all_rfcs:
         for e in parse(cfg.catalog_path(rfc)):
-            if e["id"] in catalog:
+            if e["id"] in lookup:
                 err(e["id"], "duplicate id across catalogs")
-            catalog[e["id"]] = e
+            lookup[e["id"]] = e
+            if rfc in RFCS:
+                expected[e["id"]] = e
 
     for imp_path in cfg.implicit_catalog_paths():
         for e in parse(imp_path):
-            if EXPLICIT_RFCS and e.get("rfc") not in EXPLICIT_RFCS:
-                continue
-            if e["id"] in catalog:
+            if e["id"] in lookup:
                 err(e["id"], "duplicate id across catalogs")
-            catalog[e["id"]] = e
+            lookup[e["id"]] = e
+            if not EXPLICIT_RFCS or e.get("rfc") in EXPLICIT_RFCS:
+                expected[e["id"]] = e
+
+    referenced_implicit_classes = {
+        e["spec_class"] for e in expected.values()
+        if e.get("kind") == "implicit" and e.get("spec_class")
+    }
+    referenced_implicit_paths = [
+        os.path.join(SPECS, f"{cls}.groovy")
+        for cls in sorted(referenced_implicit_classes)
+        if os.path.isfile(os.path.join(SPECS, f"{cls}.groovy"))
+    ]
 
     spec_paths = sorted(set(
         glob.glob(os.path.join(SPECS, "Rfc[0-9]*Spec.groovy"))
         + ([] if EXPLICIT_RFCS else glob.glob(os.path.join(SPECS, "ScimImplicit*Spec.groovy")))
+        + referenced_implicit_paths
     ))
 
+    seen_all = {}
     used = {}
     kw_impl = kw_skel = imp_impl = imp_skel = 0
 
@@ -89,7 +106,7 @@ def main():
         m_rfc = re.fullmatch(r"Rfc(\d+)(\w+)Spec", cls)
         m_imp = re.fullmatch(r"ScimImplicit(\w+)Spec", cls)
         if m_rfc:
-            if m_rfc.group(1) not in RFCS:
+            if m_rfc.group(1) not in RFCS and cls not in referenced_implicit_classes:
                 continue
         elif not m_imp:
             continue
@@ -107,15 +124,15 @@ def main():
                 err(w, f"needs exactly one @SpecRef, has {len(refs)}")
                 continue
             rid = refs[0]
-            e = catalog.get(rid)
+            e = lookup.get(rid)
             if e is None:
                 err(w, f"@SpecRef {rid} is not in the catalog")
                 continue
             if not name.startswith(rid + ":"):
                 err(w, f"display name must start with '{rid}:'")
-            if rid in used:
-                err(w, f"{rid} is also used in {used[rid]}")
-            used[rid] = cls
+            if rid in seen_all:
+                err(w, f"{rid} is also used in {seen_all[rid]}")
+            seen_all[rid] = cls
 
             is_implicit = e.get("kind") == "implicit"
             if is_implicit:
@@ -135,6 +152,10 @@ def main():
                 err(w, f"@RequiresCapability {caps or ([class_cap] if class_cap else None)} differs from catalog capability {e['capability']!r}")
             if e["disposition"] == "na":
                 err(w, "requirement is na and must have no feature")
+
+            if rid not in expected:
+                continue
+            used[rid] = cls
             is_skeleton = class_ignored or any(a.startswith("@Ignore") for a in ann)
             if is_implicit:
                 if is_skeleton:
@@ -147,18 +168,18 @@ def main():
                 else:
                     kw_impl += 1
 
-    for rid, e in catalog.items():
+    for rid, e in expected.items():
         if e["disposition"] != "na" and rid not in used:
             err(rid, f"no feature (area {e['area']})")
 
-    kw_reqs = [e for e in catalog.values() if e.get("kind") != "implicit"]
-    imp_reqs = [e for e in catalog.values() if e.get("kind") == "implicit"]
+    kw_reqs = [e for e in expected.values() if e.get("kind") != "implicit"]
+    imp_reqs = [e for e in expected.values() if e.get("kind") == "implicit"]
     kw_todo = sum(1 for e in kw_reqs if e["disposition"] != "na")
     imp_todo = sum(1 for e in imp_reqs if e["disposition"] != "na")
     implemented = kw_impl + imp_impl
     skeleton = kw_skel + imp_skel
 
-    print(f"RFC {', '.join(RFCS)}: {len(catalog)} requirements ({kw_todo + imp_todo} need a test), {len(used)} features: "
+    print(f"RFC {', '.join(RFCS)}: {len(expected)} requirements ({kw_todo + imp_todo} need a test), {len(used)} features: "
           f"{implemented} implemented, {skeleton} skeletons")
     print(f"  keyword:  {len(kw_reqs)} requirements ({kw_todo} need a test), {kw_impl} implemented, {kw_skel} skeletons")
     print(f"  implicit: {len(imp_reqs)} requirements ({imp_todo} need a test), {imp_impl} implemented, {imp_skel} skeletons")

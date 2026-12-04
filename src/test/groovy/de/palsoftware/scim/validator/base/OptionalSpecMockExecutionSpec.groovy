@@ -59,6 +59,8 @@ class OptionalSpecMockExecutionSpec extends Specification {
     private final AtomicBoolean requiredExtEnabled = new AtomicBoolean(false)
     private final AtomicBoolean groupImmutableMode = new AtomicBoolean(false)
     private final AtomicBoolean extIntegerMode = new AtomicBoolean(false)
+    private final AtomicBoolean serverAssignedImmutableMode = new AtomicBoolean(false)
+    private final AtomicInteger groupPatchMutRejects = new AtomicInteger(0)
     private final AtomicInteger passwordFilterStatus = new AtomicInteger(403)
 
     def setup() {
@@ -84,6 +86,8 @@ class OptionalSpecMockExecutionSpec extends Specification {
         requiredExtEnabled.set(false)
         groupImmutableMode.set(false)
         extIntegerMode.set(false)
+        serverAssignedImmutableMode.set(false)
+        groupPatchMutRejects.set(0)
         passwordFilterStatus.set(403)
 
         when:
@@ -115,6 +119,8 @@ class OptionalSpecMockExecutionSpec extends Specification {
         requiredExtEnabled.set(false)
         groupImmutableMode.set(true)
         extIntegerMode.set(true)
+        serverAssignedImmutableMode.set(false)
+        groupPatchMutRejects.set(0)
         passwordFilterStatus.set(400)
 
         when:
@@ -129,6 +135,28 @@ class OptionalSpecMockExecutionSpec extends Specification {
         summary.testsSucceededCount == 3
         summary.testsFailedCount == 0
         summary.testsAbortedCount == 0
+        groupPatchMutRejects.get() == 1
+    }
+
+    def "server-assigned immutable attributes cleanly abort optional immutable specs without failing tested PATCH spec"() {
+        given:
+        requiredExtEnabled.set(false)
+        groupImmutableMode.set(false)
+        extIntegerMode.set(false)
+        serverAssignedImmutableMode.set(true)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7643SchemaDefinitionSpec, "RFC7643-7-031493: attributes.mutability: The attribute SHALL NOT be updated."],
+            [Rfc7644ResourcesSpec, "RFC7644-3.5.1-2e5206: immutable: If one or more values are already set for the attribute, the input value(s) MUST match,"],
+            [Rfc7644PatchSpec, "RFC7644-3.5.2-0c04e7: For example, a client MUST NOT modify an attribute that has mutability 'readOnly' or 'immutable'."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 1
+        summary.testsAbortedCount == 2
+        summary.testsFailedCount == 0
     }
 
     def "required schemaExtensions spec RFC7643-6-88ed1f executes and passes for both User and Group ResourceTypes"() {
@@ -361,6 +389,9 @@ class OptionalSpecMockExecutionSpec extends Specification {
             }
             String id = UUID.randomUUID().toString()
             Map<String, Object> stored = new LinkedHashMap<>(body)
+            if (serverAssignedImmutableMode.get() && stored.containsKey("employeeBadge")) {
+                stored.employeeBadge = "server-assigned-${id.substring(0, 8)}".toString()
+            }
             stored.schemas = body.schemas ?: [USER_SCHEMA]
             stored.id = id
             stored.meta = [
@@ -500,6 +531,26 @@ class OptionalSpecMockExecutionSpec extends Specification {
                 sendJson(ex, 200, updated)
                 return
             }
+            if (method == "PATCH") {
+                Map body = readJson(ex)
+                List<Map> ops = (body.Operations as List<Map>) ?: []
+                for (Map op : ops) {
+                    String opName = op.op?.toString()?.toLowerCase(Locale.ROOT)
+                    String p = op.path?.toString()
+                    if (p == "groupBadge") {
+                        if (opName == "replace" || (opName == "add" && existing.groupBadge != null && existing.groupBadge != op.value)) {
+                            groupPatchMutRejects.incrementAndGet()
+                            sendError(ex, 400, "mutability", "Attribute 'groupBadge' is immutable")
+                            return
+                        }
+                        if (opName == "add") {
+                            existing.groupBadge = op.value
+                        }
+                    }
+                }
+                sendJson(ex, 200, existing)
+                return
+            }
             if (method == "DELETE") {
                 groups.remove(id)
                 ex.sendResponseHeaders(204, -1)
@@ -598,6 +649,7 @@ class OptionalSpecMockExecutionSpec extends Specification {
             ]
         ]
         if (!groupImmutableMode.get()) {
+            attrs << [name: "secretImmutable", type: "string", multiValued: false, required: false, mutability: "immutable", returned: "never", uniqueness: "none"]
             attrs << [name: "employeeBadge", type: "string", multiValued: false, required: false, mutability: "immutable", returned: "default", uniqueness: "none"]
         }
         if (!extIntegerMode.get()) {

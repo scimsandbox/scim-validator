@@ -393,8 +393,9 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
             "RFC 7643 7: creating ${target.resource} with immutable attribute '${attrName}' must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
         assert id : "RFC 7643 7: created ${target.resource} missing id"
-        assert created.jsonPath().get(attrName) == v1 :
-            "RFC 7643 7: created ${target.resource} should store immutable '${attrName}'='${v1}' but got '${created.jsonPath().get(attrName)}'"
+        if (created.jsonPath().get(attrName) != v1) {
+            throw new TestAbortedException("Server did not store client-supplied immutable ${target.resource}.${attrName}='${v1}' (got '${created.jsonPath().get(attrName)}'); may be server-assigned")
+        }
 
         Map putPayload = (target.resource == "Group")
             ? [schemas: [GROUP_SCHEMA], displayName: created.jsonPath().getString("displayName"), (attrName): v2]

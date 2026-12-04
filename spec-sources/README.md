@@ -278,7 +278,8 @@ python3 -I check_implicit_requirements.py --compute-id --rfc none --area schema-
 | `check_amendments.py`, `amendments.json`, `amendments.schema.json` | curated amendments, their validator and schema |
 | `generate_requirements.py`, `check_requirements.py`, `../src/main/resources/spec/rfcNNNN-requirements.yaml` | generated keyword requirements catalog and its checker |
 | `check_implicit_requirements.py`, `../src/main/resources/spec/implicit/*-requirements.yaml` | curated implicit requirements catalog and its checker / `--compute-id` helper |
-| `generate_skeletons.py`, `check_spec_coverage.py` | Spock spec classes (one feature per requirement) and their 1:1 checker (keyword + implicit) |
+| `generate_skeletons.py` | Spock spec class generator for keyword catalogs (`Rfc<rfc><Area>Spec`, one feature per requirement) |
+| `check_spec_coverage.py` | 1:1 catalog-to-spec coverage checker across both keyword and implicit catalogs (default or per-RFC) |
 | `suggest_quotes.py`, `quote-suggestions-rfc7643.json` | scoring helper that proposes which RFC sentence an old catalog entry stands for (to fill `legacy_ids`; only suggests) |
 | `NOTES.md` | scope decisions, implicit rules convention, cross-RFC amendments |
 | `SHA256SUMS` | checksums |

@@ -928,11 +928,13 @@ abstract class ScimBaseSpec extends Specification {
                         continue
                     }
                     String mutability = attr.mutability?.toString()?.trim()?.toLowerCase(Locale.ROOT)
+                    String returned = effectiveAttrReturned(attr).trim().toLowerCase(Locale.ROOT)
                     boolean multiValued = asBoolean(attr.multiValued, false)
                     String type = attr.type?.toString()?.trim()?.toLowerCase(Locale.ROOT)
                     boolean required = asBoolean(attr.required, false)
                     if (mutability == "immutable"
                         && !multiValued
+                        && !(returned in ["never", "request"])
                         && (type in ["string", "boolean", "integer"])
                         && (!requireOptional || !required)) {
                         return [
@@ -1083,7 +1085,9 @@ abstract class ScimBaseSpec extends Specification {
         assert created.statusCode() == 201 : "RFC 7644 3.3: POST ${attr.endpoint} must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
         Map body = scimRequest().get("${attr.endpoint}/${id}").jsonPath().getMap("")
-        assert body[attr.name] == v1 : "RFC 7644 3.5.1: created ${attr.resource}.${attr.name} must equal ${v1} but was ${body[attr.name]}"
+        if (body[attr.name] != v1) {
+            throw new TestAbortedException("Server did not persist client-supplied immutable ${attr.resource}.${attr.name}='${v1}' (got '${body[attr.name]}'); may be server-assigned")
+        }
         return [attr: attr, id: id, v1: v1, v2: v2, body: body]
     }
 

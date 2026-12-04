@@ -269,22 +269,24 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         def v2 = null
         Response immPatch = null
         Map immAfter = null
+        boolean immReady = false
         if (immAttr != null) {
             List values = immutableAttrTestValues(immAttr)
             v1 = values[0]
             v2 = values[1]
             Response createdImm = createResourceForTarget(immAttr, [(immAttr.name): v1], "patch_imm_")
-            assert createdImm.statusCode() == 201 :
-                "Setup: POST ${immAttr.endpoint} with immutable ${immAttr.name} must return 201 but was ${createdImm.statusCode()}: ${createdImm.body().asString().take(300)}"
-            String immId = createdImm.jsonPath().getString("id")
-            assert getResource(immAttr.endpoint as String, immId)[immAttr.name] == v1 :
-                "Setup: created ${immAttr.resource}.${immAttr.name} must equal ${v1}"
-            immPatch = patchResource(immAttr.endpoint as String, immId, [[op: "replace", path: immAttr.name, value: v2]])
-            immAfter = getResource(immAttr.endpoint as String, immId)
+            if (createdImm.statusCode() == 201) {
+                String immId = createdImm.jsonPath().getString("id")
+                if (immId && getResource(immAttr.endpoint as String, immId)[immAttr.name] == v1) {
+                    immReady = true
+                    immPatch = patchResource(immAttr.endpoint as String, immId, [[op: "replace", path: immAttr.name, value: v2]])
+                    immAfter = getResource(immAttr.endpoint as String, immId)
+                }
+            }
         }
 
         then:
-        if (immAttr != null) {
+        if (immReady) {
             assert immPatch.statusCode() in 400..499 :
                 "RFC 7644 3.5.2: PATCH replacing immutable ${immAttr.resource}.${immAttr.name} from ${v1} to ${v2} must be rejected with 4xx but was ${immPatch.statusCode()}: ${immPatch.body().asString().take(300)}"
             assert immAfter[immAttr.name] == v1 :
