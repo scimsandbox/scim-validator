@@ -25,10 +25,11 @@ class Rfc9967SecuritySpec extends Rfc9967BaseSpec {
             throw new TestAbortedException("Server does not support asynchronous requests")
         }
         Map created = createAsyncUser()
-        String url = resolveUrl((created.response as Response).header("Location"))
+        Response accepted = created.response as Response
 
-        when: "the event is requested without credentials and with a wrong token"
-        Response authorized = getUrl(url)
+        when: "the event is requested by the authorized client, without credentials, and with a wrong token"
+        Response authorized = getLocation(accepted)
+        String url = resolveUrl(accepted.header("Location"))
         Response anonymous = scimRequestAnonymous().accept("*/*").baseUri(url).basePath("").get()
         Response wrongToken = scimRequestAnonymous().accept("*/*").header("Authorization", "Bearer invalid.token.w9967").baseUri(url).basePath("").get()
 
