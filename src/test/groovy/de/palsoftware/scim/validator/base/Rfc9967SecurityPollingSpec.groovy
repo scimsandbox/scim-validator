@@ -37,7 +37,6 @@ class Rfc9967SecurityPollingSpec extends Specification {
     }
 
     def cleanup() {
-        ScimBaseSpec.resetRunState()
         ScimRunContext.endRun()
         ValidatorConfiguration.clearRunOverrides()
         server?.stop(0)
@@ -59,8 +58,8 @@ class Rfc9967SecurityPollingSpec extends Specification {
     }
 
     private static TestExecutionSummary runFeature(String targetBaseUrl) {
-        ScimBaseSpec.resetRunState()
         ValidatorConfiguration.useRunOverrides(targetBaseUrl, VALID_TOKEN)
+        ScimBaseSpec.resetRunState()
         ScimRunContext.beginRun("rfc9967-poll-run-${UUID.randomUUID()}")
         try {
             LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
