@@ -33,16 +33,15 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <groovy.version>4.0.31</groovy.version>
-        <spock.version>2.4-M4-groovy-4.0</spock.version>
+        <spock.version>2.5-groovy-4.0</spock.version>
         <rest-assured.version>6.3.0</rest-assured.version>
         <datafaker.version>2.7.0</datafaker.version>
         <commons-lang3.version>3.22.0</commons-lang3.version>
-        <commons-compress.version>1.28.0</commons-compress.version>
         <commons-codec.version>1.23.0</commons-codec.version>
         <jackson.version>2.23.0</jackson.version>
         <postgresql.version>42.7.15</postgresql.version>
-        <testcontainers.version>1.21.4</testcontainers.version>
-        <junit-jupiter.version>5.12.2</junit-jupiter.version>
+        <testcontainers.version>2.0.5</testcontainers.version>
+        <junit-jupiter.version>6.1.3</junit-jupiter.version>
         <maven.compiler.release>17</maven.compiler.release>
         <jacoco.version>0.8.16</jacoco.version>
         <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
@@ -68,21 +67,18 @@
                 <scope>import</scope>
             </dependency>
             <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
                 <groupId>com.fasterxml.jackson</groupId>
                 <artifactId>jackson-bom</artifactId>
                 <version>${jackson.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.postgresql</groupId>
-                <artifactId>postgresql</artifactId>
-                <version>${postgresql.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.commons</groupId>
-                <artifactId>commons-compress</artifactId>
-                <version>${commons-compress.version}</version>
             </dependency>
             <dependency>
                 <groupId>commons-codec</groupId>
@@ -122,7 +118,7 @@
             <version>${spock.version}</version>
         </dependency>
 
-        <!-- JUnit 5 Suite Support -->
+        <!-- JUnit 6 Suite Support -->
         <dependency>
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-suite</artifactId>
@@ -181,13 +177,11 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers</artifactId>
-            <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>postgresql</artifactId>
-            <version>${testcontainers.version}</version>
+            <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

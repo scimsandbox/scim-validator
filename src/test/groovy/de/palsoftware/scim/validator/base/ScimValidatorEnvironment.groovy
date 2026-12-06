@@ -4,9 +4,9 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
-import org.testcontainers.containers.PostgreSQLContainer
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy
 import org.testcontainers.containers.wait.strategy.Wait
+import org.testcontainers.postgresql.PostgreSQLContainer
 import org.testcontainers.utility.DockerImageName
 
 import java.nio.charset.StandardCharsets
@@ -28,7 +28,7 @@ final class ScimValidatorEnvironment {
     private static final SecureRandom SECURE_RANDOM = new SecureRandom()
 
     private static Network network
-    private static PostgreSQLContainer<?> postgres
+    private static PostgreSQLContainer postgres
     private static GenericContainer<?> init
     private static GenericContainer<?> api
     private static ScimRuntimeConfiguration runtimeConfiguration
@@ -48,7 +48,7 @@ final class ScimValidatorEnvironment {
 
             network = Network.newNetwork()
 
-            postgres = new PostgreSQLContainer<>(DockerImageName.parse(configuration.postgresImage))
+            postgres = new PostgreSQLContainer(DockerImageName.parse(configuration.postgresImage))
                 .withDatabaseName(postgresConfiguration.databaseName)
                 .withUsername(postgresConfiguration.username)
                 .withPassword(postgresConfiguration.password)
@@ -78,10 +78,12 @@ final class ScimValidatorEnvironment {
                 .withEnv("SPRING_FLYWAY_ENABLED", "false")
                 .withEnv("MANAGEMENT_SERVER_PORT", "9090")
                 .withEnv("SCIM_CURSOR_SECRET", cursorSecret)
+                .withEnv("APP_RATE_LIMIT_ENABLED", "false")
                 .withEnv("GO_SERVER_PORT", Integer.toString(apiConfiguration.port))
                 .withEnv("GO_SERVER_BASE_URL", "http://localhost:${apiConfiguration.port}")
                 .withEnv("GO_CURSOR_SECRET", cursorSecret)
                 .withEnv("GO_MANAGEMENT_PORT", "9090")
+                .withEnv("GO_RATE_LIMIT_ENABLED", "false")
                 .withEnv("GO_DATASOURCE_URL", "jdbc:postgresql://${postgresConfiguration.alias}:5432/${postgresConfiguration.databaseName}")
                 .withEnv("GO_DATASOURCE_USERNAME", postgresConfiguration.username)
                 .withEnv("GO_DATASOURCE_PASSWORD", postgresConfiguration.password)
