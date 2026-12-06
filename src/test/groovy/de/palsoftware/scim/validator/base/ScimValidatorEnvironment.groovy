@@ -68,6 +68,11 @@ final class ScimValidatorEnvironment {
 
             String actuatorApiKey = randomToken(32)
             String cursorSecret = randomToken(32)
+            // Disable server rate limiting by default on the disposable Testcontainers target:
+            // Rfc7644QuerySpec.RFC7644-3.4.2.1-145a1a creates/deletes maxResults + 1 users in a tight burst,
+            // which trips default token buckets on fast hosts. Re-enable via SCIM_VALIDATOR_RATE_LIMIT_ENABLED
+            // or -Dscim.testcontainers.rateLimitEnabled=true.
+            String rateLimitEnabled = Boolean.toString(apiConfiguration.rateLimitEnabled)
             api = new GenericContainer<>(DockerImageName.parse(configuration.apiImage))
                 .withNetwork(network)
                 .withExposedPorts(apiConfiguration.port, 9090)
@@ -78,12 +83,12 @@ final class ScimValidatorEnvironment {
                 .withEnv("SPRING_FLYWAY_ENABLED", "false")
                 .withEnv("MANAGEMENT_SERVER_PORT", "9090")
                 .withEnv("SCIM_CURSOR_SECRET", cursorSecret)
-                .withEnv("APP_RATE_LIMIT_ENABLED", "false")
+                .withEnv("APP_RATE_LIMIT_ENABLED", rateLimitEnabled)
                 .withEnv("GO_SERVER_PORT", Integer.toString(apiConfiguration.port))
                 .withEnv("GO_SERVER_BASE_URL", "http://localhost:${apiConfiguration.port}")
                 .withEnv("GO_CURSOR_SECRET", cursorSecret)
                 .withEnv("GO_MANAGEMENT_PORT", "9090")
-                .withEnv("GO_RATE_LIMIT_ENABLED", "false")
+                .withEnv("GO_RATE_LIMIT_ENABLED", rateLimitEnabled)
                 .withEnv("GO_DATASOURCE_URL", "jdbc:postgresql://${postgresConfiguration.alias}:5432/${postgresConfiguration.databaseName}")
                 .withEnv("GO_DATASOURCE_USERNAME", postgresConfiguration.username)
                 .withEnv("GO_DATASOURCE_PASSWORD", postgresConfiguration.password)

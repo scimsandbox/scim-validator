@@ -34,6 +34,46 @@ class ValidatorTargetConfigurationSpec extends Specification {
         ))
     }
 
+    def "defaults testcontainers api rate limiting to disabled and honors system property override"() {
+        given:
+        String aliasPropertyKey = "scim.testcontainers.rateLimitEnabled"
+        String envPropertyKey = "SCIM_VALIDATOR_RATE_LIMIT_ENABLED"
+        String previousAliasValue = System.getProperty(aliasPropertyKey)
+        String previousEnvPropertyValue = System.getProperty(envPropertyKey)
+        String envFallback = System.getenv(envPropertyKey)
+        boolean expectedUnsetValue = envFallback != null && !envFallback.isBlank()
+            ? Boolean.parseBoolean(envFallback)
+            : false
+
+        when:
+        System.clearProperty(aliasPropertyKey)
+        System.clearProperty(envPropertyKey)
+        ValidatorConfiguration.Config defaultLoaded = ValidatorConfiguration.load()
+
+        System.setProperty(aliasPropertyKey, "false")
+        ValidatorConfiguration.Config disabledLoaded = ValidatorConfiguration.load()
+
+        System.setProperty(aliasPropertyKey, "true")
+        ValidatorConfiguration.Config enabledLoaded = ValidatorConfiguration.load()
+
+        then:
+        defaultLoaded.api.rateLimitEnabled == expectedUnsetValue
+        !disabledLoaded.api.rateLimitEnabled
+        enabledLoaded.api.rateLimitEnabled
+
+        cleanup:
+        restoreSystemProperty(aliasPropertyKey, previousAliasValue)
+        restoreSystemProperty(envPropertyKey, previousEnvPropertyValue)
+    }
+
+    private static void restoreSystemProperty(String key, String previousValue) {
+        if (previousValue == null) {
+            System.clearProperty(key)
+        } else {
+            System.setProperty(key, previousValue)
+        }
+    }
+
     private static ValidatorConfiguration.Config config(String baseUrl,
                                                         String apiUrl,
                                                         String workspaceId,
@@ -53,7 +93,7 @@ class ValidatorTargetConfigurationSpec extends Specification {
                 "scim_playground",
                 "scim_playground"
             ),
-            new ValidatorConfiguration.ApiConfig(8080)
+            new ValidatorConfiguration.ApiConfig(8080, false)
         )
     }
 }

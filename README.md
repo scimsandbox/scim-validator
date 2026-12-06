@@ -113,6 +113,7 @@ The default values come from `src/main/resources/validator-application.yml`.
 | PostgreSQL image | `SCIM_VALIDATOR_POSTGRES_IMAGE` | `scim.testcontainers.postgresImage` | `postgres:17-alpine3.23` |
 | Init image | `SCIM_VALIDATOR_INIT_IMAGE` | `scim.testcontainers.initImage` | `edipal/scim-server-db:latest` |
 | API image | `SCIM_VALIDATOR_API_IMAGE` | `scim.testcontainers.apiImage` | `edipal/scim-server-impl-go:latest` |
+| Enable API container rate limiting | `SCIM_VALIDATOR_RATE_LIMIT_ENABLED` | `scim.testcontainers.rateLimitEnabled` | `false` |
 
 `SCIM_BASE_URL` takes precedence over the derived `SCIM_API_URL` plus
 `SCIM_WORKSPACE_ID` mode. If neither explicit base URL nor workspace/token is

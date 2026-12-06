@@ -13,7 +13,8 @@ final class ValidatorConfiguration {
         "SCIM_TESTCONTAINERS_ENABLED", "scim.testcontainers.enabled",
         "SCIM_VALIDATOR_POSTGRES_IMAGE", "scim.testcontainers.postgresImage",
         "SCIM_VALIDATOR_INIT_IMAGE", "scim.testcontainers.initImage",
-        "SCIM_VALIDATOR_API_IMAGE", "scim.testcontainers.apiImage"
+        "SCIM_VALIDATOR_API_IMAGE", "scim.testcontainers.apiImage",
+        "SCIM_VALIDATOR_RATE_LIMIT_ENABLED", "scim.testcontainers.rateLimitEnabled"
     )
     private static final Config DEFAULT_CONFIG = load()
     private static final InheritableThreadLocal<Config> CURRENT_OVERRIDE = new InheritableThreadLocal<>()
@@ -68,7 +69,10 @@ final class ValidatorConfiguration {
                 stringValue(root, "scim.testcontainers.postgres.username"),
                 stringValue(root, "scim.testcontainers.postgres.password")
             ),
-            new ApiConfig(intValue(root, "scim.testcontainers.api.port"))
+            new ApiConfig(
+                intValue(root, "scim.testcontainers.api.port"),
+                booleanValue(root, "scim.testcontainers.api.rate-limit-enabled")
+            )
         )
     }
 
@@ -197,9 +201,11 @@ final class ValidatorConfiguration {
 
     static final class ApiConfig {
         final int port
+        final boolean rateLimitEnabled
 
-        ApiConfig(int port) {
+        ApiConfig(int port, boolean rateLimitEnabled) {
             this.port = port
+            this.rateLimitEnabled = rateLimitEnabled
         }
     }
 }
