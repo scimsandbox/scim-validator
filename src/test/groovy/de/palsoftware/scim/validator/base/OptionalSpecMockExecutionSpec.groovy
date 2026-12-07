@@ -74,6 +74,7 @@ class OptionalSpecMockExecutionSpec extends Specification {
     def cleanup() {
         Rfc7644SecuritySpec.tlsProbeSocketFactory = null
         ScimBaseSpec.restAssuredConfigOverride = null
+        ScimBaseSpec.resetRunState()
         ScimRunContext.endRun()
         ValidatorConfiguration.clearRunOverrides()
         server?.stop(0)
@@ -287,6 +288,7 @@ class OptionalSpecMockExecutionSpec extends Specification {
 
     private static TestExecutionSummary runSpecMethods(String targetBaseUrl, List<List> classAndMethodPairs) {
         ValidatorConfiguration.useRunOverrides(targetBaseUrl, "mock-token")
+        ScimBaseSpec.resetRunState()
         ScimRunContext.beginRun("mock-run-${UUID.randomUUID()}")
         try {
             def builder = LauncherDiscoveryRequestBuilder.request()
@@ -298,6 +300,7 @@ class OptionalSpecMockExecutionSpec extends Specification {
             LauncherFactory.create().execute(request, listener)
             return listener.summary
         } finally {
+            ScimBaseSpec.resetRunState()
             ScimRunContext.endRun()
             ValidatorConfiguration.clearRunOverrides()
         }

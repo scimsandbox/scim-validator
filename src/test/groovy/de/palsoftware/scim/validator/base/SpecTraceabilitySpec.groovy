@@ -225,19 +225,17 @@ class SpecTraceabilitySpec extends Specification {
         coverageMd.contains("| MAY | 1 | 1 | 0 | 0 | 1 | 0 | 1 | 0 |")
         coverageMd.contains("### By Capability")
         coverageMd.contains("| core | 4 | 2 | 2 | 2 | 2 | 0 | 4 | 0 |")
+
+        and: "SCIM_SPEC_COVERAGE.md documents conditional abort semantics alongside counts"
+        coverageMd.contains("- **Conditionally Aborting Features**:")
+        coverageMd.contains("Note on \"Implemented\" vs. Runtime Execution:")
+        mapMd.contains("TestAbortedException")
     }
 
     @Unroll
     def "isLocalOrPrivateHost('#host') returns #expected"() {
-        given: "Run overrides prevent ScimBaseSpec static init from bootstrapping Docker in unit tests"
-        ValidatorConfiguration.useRunOverrides("https://example.test/scim/v2", "unit-test-token")
-
         expect:
         ScimBaseSpec.isLocalOrPrivateHost(host) == expected
-
-        cleanup:
-        ScimBaseSpec.resetRunState()
-        ValidatorConfiguration.clearRunOverrides()
 
         where:
         host                   || expected

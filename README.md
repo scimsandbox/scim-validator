@@ -28,23 +28,52 @@ One spec class per RFC and area (`Rfc7643*`, `Rfc7644*`, `Rfc9865*`, `Rfc9967*`)
 one feature per catalogued requirement. See `docs/SCIM_SPEC_COVERAGE.md` and
 `docs/TEST_SPEC_MAP.md` (generated) for the current status.
 
+> **Note on "Implemented" vs. Runtime Execution:** In the generated matrices,
+> `Implemented` means a non-skeleton Spock feature exists (not `@Ignore`'d).
+> Features gated by `@RequiresCapability`, optional schema/feature probes, or
+> safety guards (such as remote `tooMany` bulk user creation or optional
+> server-root queries) may abort cleanly at runtime via `TestAbortedException`.
+
+To regenerate the traceability docs after adding or editing specs or catalogs:
+
+```bash
+mvn test -Dtest=SpecTraceabilitySpec -Dscim.spec.regenerate=true
+```
+
 ## Using as a Library Dependency
 
-All compliance specs and infrastructure are compiled into the main JAR. Add it
-as a compile dependency:
+All compliance specs, runtime helpers, and `spec/*.yaml` catalogs are packaged in
+the main JAR (along with a `-sources.jar` classifier). Artifacts are published to
+GitHub Packages, so configure the repository and credentials (`read:packages`
+scope in `~/.m2/settings.xml` for server id `github`):
+
+```xml
+<repositories>
+    <repository>
+        <id>github</id>
+        <url>https://maven.pkg.github.com/scimsandbox/scim-validator</url>
+    </repository>
+</repositories>
+```
+
+Add the dependency (use `<scope>test</scope>` for test-only consumers, or omit
+`<scope>` for embedded runners such as `scim-validator-ui-spring`):
 
 ```xml
 <dependency>
     <groupId>de.pal-software.scim</groupId>
     <artifactId>scim-validator</artifactId>
-    <version>RELEASE</version>
+    <version>0.1.4</version>
+    <scope>test</scope>
 </dependency>
 ```
 
 The JUnit Platform engines are declared as `runtime` scope and will be pulled
 in transitively. Provide your own `ScimBootstrapProvider` implementation (via
-`java.util.ServiceLoader`) to supply the target URL and auth token, then invoke
-the suite with any JUnit Platform-compatible runner.
+`java.util.ServiceLoader`, returning either `ScimRuntimeConfiguration.forBaseUrl(baseUrl, authToken)`
+or `new ScimRuntimeConfiguration(apiUrl, workspaceId, authToken)`, with optional
+`close()` cleanup) to supply the target URL and auth token, then invoke the
+suite with any JUnit Platform-compatible runner.
 
 ## Running the Suite
 
@@ -63,6 +92,21 @@ token, and runs the full spec set against them. This is the zero-config path:
 The container images used are configurable (see [Configuration](#configuration)).
 
 ### Mode 2 — Existing SCIM server
+
+> **Warning — Destructive Test Traffic & Best-Effort Cleanup:** The compliance
+> suite actively creates, updates, patches, bulk-mutates, and deletes Users and
+> Groups on the target server. Cleanup is **best-effort** and may leave test
+> records behind if a run is aborted or if the target behaves non-compliantly.
+> **Never** point Mode 2 at a production tenant or a tenant containing real user
+> data; use a dedicated sandbox/staging workspace and review
+> [SECURITY.md](./SECURITY.md) before running against external targets.
+>
+> **Rate Limits (`429`):** A full suite run issues hundreds of requests. Idempotent
+> requests (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`) automatically retry HTTP
+> `429` responses honoring `Retry-After` up to configurable bounds
+> (`SCIM_HTTP_RETRY_429_MAX_RETRIES` / `SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS`),
+> while non-idempotent `POST`/`PATCH` requests are never blindly retried. Ensure
+> the target workspace has adequate rate-limit headroom for a full run.
 
 Supply the SCIM base URL and a valid bearer token to run the specs against an
 already-running server. No containers are started.
@@ -109,6 +153,10 @@ The default values come from `src/main/resources/validator-application.yml`.
 | API base URL used for derived mode | `SCIM_API_URL` | `scim.apiUrl` | `http://localhost:8080` |
 | Workspace ID used for derived mode | `SCIM_WORKSPACE_ID` | `scim.workspaceId` | empty |
 | Bearer token used by the suite | `SCIM_AUTH_TOKEN` | `scim.authToken` | empty |
+| Max retries on HTTP `429` (idempotent methods only) | `SCIM_HTTP_RETRY_429_MAX_RETRIES` | `scim.http.retry429MaxRetries` | `3` |
+| Max wait per HTTP `429` retry in seconds | `SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS` | `scim.http.retry429MaxWaitSeconds` | `15` |
+| RFC 9967 async polling timeout (ms) | `SCIM_RFC9967_POLL_TIMEOUT_MS` | `scim.rfc9967.pollTimeoutMs` | `5000` |
+| RFC 9967 async polling interval (ms) | `SCIM_RFC9967_POLL_INTERVAL_MS` | `scim.rfc9967.pollIntervalMs` | `250` |
 | Enable automatic bootstrap | `SCIM_TESTCONTAINERS_ENABLED` | `scim.testcontainers.enabled` | `true` |
 | PostgreSQL image | `SCIM_VALIDATOR_POSTGRES_IMAGE` | `scim.testcontainers.postgresImage` | `postgres:17-alpine3.23` |
 | Init image | `SCIM_VALIDATOR_INIT_IMAGE` | `scim.testcontainers.initImage` | `edipal/scim-server-db:latest` |
@@ -145,16 +193,10 @@ Supported capability keys: `patch`, `bulk`, `sort`, `etag`, `filter`, `changepas
 - The base helpers capture HTTP exchanges and remove `Authorization` from the
   recorded request headers.
 
-## Breaking Changes (0.0.6)
-
-- Removed `Deviation`, `DeviationCollector`, `ScimBaseSpec.recordDeviation(...)`, and `ScimOutput.deviation(...)`.
-- All `MUST` and `SHOULD` RFC requirements are now validated via direct assertions mapped to single-purpose `@SpecRef` tests.
-- Valid RFC alternative outcomes are asserted directly in the test logic, while unsupported `MAY` / `OPTIONAL` features abort cleanly via `TestAbortedException` (or `@RequiresCapability` gating).
-
 ## Versioning
 
-The working version lives in `pom.xml`. Pushes to `main` publish `-SNAPSHOT`
-artifacts to GitHub Packages. The manual release workflow runs from `main`,
+The working version lives in `pom.xml`. After `Build and Test` passes on `main`,
+the snapshot workflow publishes `-SNAPSHOT` artifacts to GitHub Packages. The manual release workflow runs from `main`,
 reads the current `x.y.z-SNAPSHOT` version from `pom.xml`, lets Maven Release
 Plugin create the `vX.Y.Z` tag and next snapshot version, publishes the Maven
 package, and creates a GitHub release with the built JAR and source bundle.

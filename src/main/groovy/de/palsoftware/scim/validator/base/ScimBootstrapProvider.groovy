@@ -12,7 +12,7 @@ package de.palsoftware.scim.validator.base
  * Downstream projects that want to bring their own bootstrap mechanism can
  * provide an alternative implementation on the test classpath.
  */
-interface ScimBootstrapProvider {
+interface ScimBootstrapProvider extends AutoCloseable {
 
     /**
      * Start (or locate) a SCIM environment and return its connection details.
@@ -21,4 +21,14 @@ interface ScimBootstrapProvider {
      *         running environment
      */
     ScimRuntimeConfiguration bootstrap()
+
+    /**
+     * Release any resources allocated by {@link #bootstrap()}.
+     * {@link ScimBaseSpec} does not invoke {@code close()} automatically; this hook
+     * defines a standard lifecycle contract for external callers and JVM-scoped owners.
+     * Implementations that manage JVM-scoped environments may leave this as a no-op.
+     */
+    @Override
+    default void close() {
+    }
 }

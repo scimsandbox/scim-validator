@@ -38,6 +38,8 @@ Validate changes before opening a PR.
 Common checks:
 
 - run `mvn test`
+- regenerate traceability docs (`docs/SCIM_SPEC_COVERAGE.md` and `docs/TEST_SPEC_MAP.md`) after modifying specs or catalogs:
+  `mvn test -Dtest=SpecTraceabilitySpec -Dscim.spec.regenerate=true`
 - run against an explicit SCIM target when behavior depends on an external
   service
 - verify bootstrap changes with Docker running when Testcontainers are involved

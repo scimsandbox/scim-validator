@@ -4,7 +4,6 @@ import de.palsoftware.scim.validator.base.ScimBaseSpec
 import de.palsoftware.scim.validator.base.ScimUrlSecurity
 import de.palsoftware.scim.validator.base.spec.RequiresCapability
 import de.palsoftware.scim.validator.base.spec.SpecRef
-import spock.lang.Ignore
 import groovy.json.JsonSlurper
 import io.restassured.response.Response
 import org.opentest4j.TestAbortedException
@@ -12,9 +11,9 @@ import org.opentest4j.TestAbortedException
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "/Me endpoint"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "/Me endpoint").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644MeSpec extends ScimBaseSpec {
 

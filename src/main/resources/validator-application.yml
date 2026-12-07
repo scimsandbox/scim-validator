@@ -3,6 +3,14 @@ scim:
   api-url: "${SCIM_API_URL:http://localhost:8080}"
   workspace-id: "${SCIM_WORKSPACE_ID:}"
   auth-token: "${SCIM_AUTH_TOKEN:}"
+  http:
+    retry-on-429:
+      max-retries: "${SCIM_HTTP_RETRY_429_MAX_RETRIES:3}"
+      max-wait-seconds: "${SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS:15}"
+  rfc9967:
+    poll:
+      timeout-ms: "${SCIM_RFC9967_POLL_TIMEOUT_MS:5000}"
+      interval-ms: "${SCIM_RFC9967_POLL_INTERVAL_MS:250}"
   testcontainers:
     enabled: "${SCIM_TESTCONTAINERS_ENABLED:true}"
     postgres-image: "${SCIM_VALIDATOR_POSTGRES_IMAGE:postgres:17-alpine3.23}"

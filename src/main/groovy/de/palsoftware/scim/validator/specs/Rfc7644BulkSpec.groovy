@@ -12,9 +12,9 @@ import org.opentest4j.TestAbortedException
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "Bulk"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "Bulk").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644BulkSpec extends ScimBaseSpec {
 
@@ -628,7 +628,9 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         ops << [method: "DELETE", path: "/Users/${delBid}"]
         single << (scimRequestQuiet().delete("/Users/${UUID.randomUUID()}").statusCode() as String)
         ops << [method: "DELETE", path: "/Users/${UUID.randomUUID()}"]
-        single << (scimRequestQuiet().body(JsonOutput.toJson(userData("w12code_dupS_${sfx}"))).post("/Users").statusCode() as String)
+        Response dupSingle = scimRequestQuiet().body(JsonOutput.toJson(userData("w12code_dupS_${sfx}"))).post("/Users")
+        trackUserIfCreated(dupSingle)
+        single << (dupSingle.statusCode() as String)
         ops << postOp("cd2", "w12code_dupS_${sfx}")
         if (isPatchSupported()) {
             single << (scimRequestQuiet().body(JsonOutput.toJson(patchBody)).patch("/Users/${patSid}").statusCode() as String)

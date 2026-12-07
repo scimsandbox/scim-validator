@@ -66,6 +66,61 @@ class ValidatorTargetConfigurationSpec extends Specification {
         restoreSystemProperty(envPropertyKey, previousEnvPropertyValue)
     }
 
+    def "loads HTTP 429 retry and RFC 9967 polling defaults and honors system property overrides"() {
+        given:
+        Map<String, String> keys = [
+            "scim.http.retry429MaxRetries"      : System.getProperty("scim.http.retry429MaxRetries"),
+            "SCIM_HTTP_RETRY_429_MAX_RETRIES"   : System.getProperty("SCIM_HTTP_RETRY_429_MAX_RETRIES"),
+            "scim.http.retry429MaxWaitSeconds"  : System.getProperty("scim.http.retry429MaxWaitSeconds"),
+            "SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS": System.getProperty("SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS"),
+            "scim.rfc9967.pollTimeoutMs"        : System.getProperty("scim.rfc9967.pollTimeoutMs"),
+            "SCIM_RFC9967_POLL_TIMEOUT_MS"      : System.getProperty("SCIM_RFC9967_POLL_TIMEOUT_MS"),
+            "scim.rfc9967.pollIntervalMs"       : System.getProperty("scim.rfc9967.pollIntervalMs"),
+            "SCIM_RFC9967_POLL_INTERVAL_MS"     : System.getProperty("SCIM_RFC9967_POLL_INTERVAL_MS")
+        ]
+
+        when:
+        keys.keySet().each { System.clearProperty(it) }
+        ValidatorConfiguration.Config defaults = ValidatorConfiguration.load()
+
+        System.setProperty("scim.http.retry429MaxRetries", "5")
+        System.setProperty("scim.http.retry429MaxWaitSeconds", "30")
+        System.setProperty("scim.rfc9967.pollTimeoutMs", "8000")
+        System.setProperty("scim.rfc9967.pollIntervalMs", "100")
+        ValidatorConfiguration.Config overridden = ValidatorConfiguration.load()
+
+        System.setProperty("scim.http.retry429MaxRetries", "-1")
+        System.setProperty("scim.http.retry429MaxWaitSeconds", "-5")
+        System.setProperty("scim.rfc9967.pollTimeoutMs", "0")
+        System.setProperty("scim.rfc9967.pollIntervalMs", "0")
+        ValidatorConfiguration.Config clamped = ValidatorConfiguration.load()
+
+        then:
+        defaults.httpRetry.maxRetries == 3
+        defaults.httpRetry.maxWaitSeconds == 15
+        defaults.rfc9967Poll.timeoutMs == 5000
+        defaults.rfc9967Poll.intervalMs == 250
+
+        overridden.httpRetry.maxRetries == 5
+        overridden.httpRetry.maxWaitSeconds == 30
+        overridden.rfc9967Poll.timeoutMs == 8000
+        overridden.rfc9967Poll.intervalMs == 100
+
+        clamped.httpRetry.maxRetries == 0
+        clamped.httpRetry.maxWaitSeconds == 0
+        clamped.rfc9967Poll.timeoutMs == 1
+        clamped.rfc9967Poll.intervalMs == 1
+
+        and: "direct constructor calls also clamp invalid non-positive values"
+        new ValidatorConfiguration.HttpRetryConfig(-2, -10).maxRetries == 0
+        new ValidatorConfiguration.HttpRetryConfig(-2, -10).maxWaitSeconds == 0
+        new ValidatorConfiguration.Rfc9967PollConfig(0, -5).timeoutMs == 1
+        new ValidatorConfiguration.Rfc9967PollConfig(0, -5).intervalMs == 1
+
+        cleanup:
+        keys.each { k, v -> restoreSystemProperty(k, v) }
+    }
+
     private static void restoreSystemProperty(String key, String previousValue) {
         if (previousValue == null) {
             System.clearProperty(key)

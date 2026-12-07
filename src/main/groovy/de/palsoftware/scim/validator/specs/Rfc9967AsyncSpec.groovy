@@ -18,9 +18,9 @@ import java.time.Duration
 /**
  * RFC 9967: SCIM Profile for Security Event Tokens
  *
- * One feature per requirement of requirements-rfc9967.yaml (area "Asynchronous requests"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc9967.yaml (area "Asynchronous requests").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
 

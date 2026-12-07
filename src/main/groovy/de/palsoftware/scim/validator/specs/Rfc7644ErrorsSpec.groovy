@@ -3,7 +3,6 @@ package de.palsoftware.scim.validator.specs
 import de.palsoftware.scim.validator.base.ScimBaseSpec
 import de.palsoftware.scim.validator.base.spec.RequiresCapability
 import de.palsoftware.scim.validator.base.spec.SpecRef
-import spock.lang.Ignore
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import io.restassured.response.Response
@@ -12,9 +11,9 @@ import org.opentest4j.TestAbortedException
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "HTTP status and error handling"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "HTTP status and error handling").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644ErrorsSpec extends ScimBaseSpec {
 
@@ -102,6 +101,7 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
         when: "requests that provoke the documented error statuses are sent"
         Response badFilter = scimRequest().queryParam("filter", "userName bogus \"x\"").get("/Users")
         Response badSyntax = scimRequest().body('{"schemas": [').post("/Users")
+        trackUserIfCreated(badSyntax)
         Response noAuth = scimRequestAnonymous().get("/Users/${id}")
         Response notFound = scimRequest().get("/Users/${UUID.randomUUID()}")
         Response duplicate = createUser(userName: userName)
@@ -165,7 +165,9 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
         List<Map> samples = []
         samples << [name: "GET of a missing user", response: scimRequest().get("/Users/${UUID.randomUUID()}")]
         samples << [name: "invalid filter", response: scimRequest().queryParam("filter", "userName bogus \"x\"").get("/Users")]
-        samples << [name: "POST without userName", response: scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA]])).post("/Users")]
+        Response missingUserName = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA]])).post("/Users")
+        trackUserIfCreated(missingUserName)
+        samples << [name: "POST without userName", response: missingUserName]
         samples << [name: "request without credentials", response: scimRequestAnonymous().get("/Users")]
         Response first = createUser()
         if (first.statusCode() == 201) {

@@ -104,9 +104,6 @@ abstract class ScimBaseSpec extends Specification {
         return state().workspaceId
     }
 
-    static {
-        refreshConfiguration()
-    }
     static final String SCIM_CONTENT_TYPE = "application/scim+json"
     static final String USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User"
     static final String GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group"
@@ -240,7 +237,7 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     protected static void refreshConfiguration() {
-        RuntimeState currentState = state()
+        RuntimeState currentState = rawState()
         ValidatorConfiguration.Config configuration = ValidatorConfiguration.current()
         String explicitBaseUrl = configuration.baseUrl
         String configuredWorkspace = configuration.workspaceId
@@ -260,12 +257,7 @@ abstract class ScimBaseSpec extends Specification {
                     )
                 }
                 ScimRuntimeConfiguration runtimeConfiguration = providers.next().bootstrap()
-                ScimUrlSecurity.validateOriginUri(runtimeConfiguration.apiUrl, "SCIM_API_URL")
-                currentState.workspaceId = runtimeConfiguration.workspaceId
-                currentState.authToken = runtimeConfiguration.authToken
-                currentState.scimApiUrl = ScimUrlSecurity.stripTrailingSlashes(runtimeConfiguration.apiUrl.trim())
-                currentState.basePath = "/ws/${currentState.workspaceId}/scim/v2"
-                currentState.baseUrl = "${currentState.scimApiUrl}${currentState.basePath}"
+                applyRuntimeConfiguration(currentState, runtimeConfiguration)
                 return
             }
 
@@ -283,11 +275,7 @@ abstract class ScimBaseSpec extends Specification {
         }
 
         if (explicitBaseUrl != null && !explicitBaseUrl.isBlank()) {
-            String normalizedBaseUrl = ScimUrlSecurity.stripTrailingSlashes(explicitBaseUrl.trim())
-            URI uri = ScimUrlSecurity.validateOriginUri(normalizedBaseUrl, "SCIM_BASE_URL")
-            currentState.scimApiUrl = "${uri.scheme}://${uri.rawAuthority}"
-            currentState.basePath = uri.path != null && !uri.path.isBlank() ? uri.path : "/"
-            currentState.baseUrl = normalizedBaseUrl
+            applyExplicitBaseUrl(currentState, explicitBaseUrl)
         } else {
             if (currentState.workspaceId == null || currentState.workspaceId.isBlank()) {
                 throw new IllegalStateException("SCIM_WORKSPACE_ID or -Dscim.workspaceId must be configured when SCIM_BASE_URL is not set")
@@ -297,6 +285,39 @@ abstract class ScimBaseSpec extends Specification {
             currentState.basePath = "/ws/${currentState.workspaceId}/scim/v2"
             currentState.baseUrl = "${currentState.scimApiUrl}${currentState.basePath}"
         }
+        currentState.configured = true
+    }
+
+    protected static void applyRuntimeConfiguration(RuntimeState currentState,
+                                                    ScimRuntimeConfiguration runtimeConfiguration) {
+        if (runtimeConfiguration == null) {
+            throw new IllegalStateException("ScimBootstrapProvider.bootstrap() returned null")
+        }
+        if (!hasText(runtimeConfiguration.authToken)) {
+            throw new IllegalStateException("ScimBootstrapProvider.bootstrap() must return a non-blank authToken")
+        }
+        currentState.workspaceId = runtimeConfiguration.workspaceId
+        currentState.authToken = runtimeConfiguration.authToken
+        if (hasText(runtimeConfiguration.baseUrl)) {
+            applyExplicitBaseUrl(currentState, runtimeConfiguration.baseUrl)
+        } else {
+            if (!hasText(currentState.workspaceId)) {
+                throw new IllegalStateException("ScimBootstrapProvider.bootstrap() must return a non-blank workspaceId when baseUrl is not set")
+            }
+            ScimUrlSecurity.validateOriginUri(runtimeConfiguration.apiUrl, "SCIM_API_URL")
+            currentState.scimApiUrl = ScimUrlSecurity.stripTrailingSlashes(runtimeConfiguration.apiUrl.trim())
+            currentState.basePath = "/ws/${currentState.workspaceId}/scim/v2"
+            currentState.baseUrl = "${currentState.scimApiUrl}${currentState.basePath}"
+        }
+        currentState.configured = true
+    }
+
+    private static void applyExplicitBaseUrl(RuntimeState currentState, String explicitBaseUrl) {
+        String normalizedBaseUrl = ScimUrlSecurity.stripTrailingSlashes(explicitBaseUrl.trim())
+        URI uri = ScimUrlSecurity.validateOriginUri(normalizedBaseUrl, "SCIM_BASE_URL")
+        currentState.scimApiUrl = "${uri.scheme}://${uri.rawAuthority}"
+        currentState.basePath = uri.path != null && !uri.path.isBlank() ? uri.path : "/"
+        currentState.baseUrl = normalizedBaseUrl
     }
 
     static int resolveTimeoutMs(String systemProperty,
@@ -334,7 +355,8 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     protected static void configureRestAssured() {
-        RestAssured.config = activeRestAssuredConfig()
+        // Per-request configuration is applied via activeRestAssuredConfig() to avoid mutating
+        // global RestAssured.config across concurrent validator runs.
     }
 
     protected static RequestLoggingFilter createRedactingRequestLoggingFilter(PrintStream stream = System.out) {
@@ -563,7 +585,7 @@ abstract class ScimBaseSpec extends Specification {
                 .filter(createRedactingResponseLoggingFilter(System.out))
         }
 
-        return req
+        return req.filter(new RateLimitRetryFilter())
     }
 
     /**
@@ -576,6 +598,7 @@ abstract class ScimBaseSpec extends Specification {
             .baseUri(currentState.scimApiUrl)
             .basePath(currentState.basePath)
             .filter(new ScimExchangeCaptureFilter())
+            .filter(new RateLimitRetryFilter())
             .header("Authorization", "Bearer ${currentState.authToken}")
             .contentType(SCIM_CONTENT_TYPE)
             .accept(SCIM_CONTENT_TYPE)
@@ -587,15 +610,16 @@ abstract class ScimBaseSpec extends Specification {
     protected static RequestSpecification scimRequestAnonymous() {
         RuntimeState currentState = state()
         return RestAssured.given()
-            .config(SCIM_REST_ASSURED_CONFIG)
+            .config(activeRestAssuredConfig())
             .baseUri(currentState.scimApiUrl)
             .basePath(currentState.basePath)
             .filter(new ScimExchangeCaptureFilter())
+            .filter(new RateLimitRetryFilter())
             .contentType(SCIM_CONTENT_TYPE)
             .accept(SCIM_CONTENT_TYPE)
     }
 
-    protected static RuntimeState state() {
+    private static RuntimeState rawState() {
         RuntimeState currentState = STATE.get()
         if (currentState == null) {
             currentState = new RuntimeState()
@@ -604,7 +628,16 @@ abstract class ScimBaseSpec extends Specification {
         return currentState
     }
 
+    protected static RuntimeState state() {
+        RuntimeState currentState = rawState()
+        if (!currentState.configured) {
+            refreshConfiguration()
+        }
+        return currentState
+    }
+
     protected static final class RuntimeState {
+        boolean configured
         String scimApiUrl
         String baseUrl
         String basePath
@@ -666,7 +699,7 @@ abstract class ScimBaseSpec extends Specification {
         String fakeEmail = "work_${uniqueSuffix}@${faker.internet().domainName()}"
         String homeEmail = "home_${uniqueSuffix}@${faker.internet().domainName()}"
 
-        Object explicitInclude = overrides.remove("includeEnterprise")
+        Object explicitInclude = overrides.get("includeEnterprise")
         boolean includeEnterprise = (explicitInclude != null) ?
             Boolean.valueOf(explicitInclude.toString()) :
             (getCapabilityState("enterprise") == CapabilityState.SUPPORTED)
@@ -736,6 +769,18 @@ abstract class ScimBaseSpec extends Specification {
             if (id) createdGroupIds << id
         }
         return response
+    }
+
+    /**
+     * Track a user ID for cleanup if a raw POST unexpectedly returned HTTP 201.
+     */
+    protected void trackUserIfCreated(Response response) {
+        if (response != null && response.statusCode() == 201) {
+            try {
+                String id = response.jsonPath().getString("id")
+                if (id) createdUserIds << id
+            } catch (Exception ignored) {}
+        }
     }
 
     /**

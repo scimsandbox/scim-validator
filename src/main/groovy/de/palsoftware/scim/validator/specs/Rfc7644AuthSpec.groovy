@@ -6,14 +6,13 @@ import de.palsoftware.scim.validator.base.spec.SpecRef
 import groovy.json.JsonOutput
 import io.restassured.response.Response
 import org.opentest4j.TestAbortedException
-import spock.lang.Ignore
 
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "Authentication and authorization"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "Authentication and authorization").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644AuthSpec extends ScimBaseSpec {
 
@@ -50,16 +49,15 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
             assert r.statusCode() == 401 : "RFC 7644 2: weak credential '${header}' must not be accepted, status ${r.statusCode()}"
         }
 
-        and: "an anonymous request cannot create a resource"
-        Response anon = scimRequestAnonymous().body(JsonOutput.toJson([
-            schemas : [USER_SCHEMA],
-            userName: "w7_weak_${UUID.randomUUID().toString().substring(0, 8)}@test.com"
-        ])).post("/Users")
-        if (anon.statusCode() == 201) {
-            String id = anon.jsonPath().getString("id")
-            if (id) createdUserIds << id
+        and: "none of them is accepted for creating a resource"
+        weak.each { String header ->
+            Response r = scimRequestAnonymous().header("Authorization", header).body(JsonOutput.toJson([
+                schemas : [USER_SCHEMA],
+                userName: "w7_weak_${UUID.randomUUID().toString().substring(0, 8)}@test.com"
+            ])).post("/Users")
+            trackUserIfCreated(r)
+            assert r.statusCode() == 401 : "RFC 7644 2: weak credential '${header}' must not be accepted for create, status ${r.statusCode()}"
         }
-        assert anon.statusCode() == 401 : "RFC 7644 2: anonymous create must be rejected with 401 but was ${anon.statusCode()}"
     }
 
     // RFC 7644 section 2 (Authentication and Authorization), MUST, lines 307-309
@@ -89,29 +87,31 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
     // Regardless of methodology, the SCIM service provider MUST be able to map the authenticated client to an access control policy in order to determine the client's authorization to retrieve and update SCIM resources.
     @SpecRef("RFC7644-2-b897c4")
     def "RFC7644-2-b897c4: Regardless of methodology, the SCIM service provider MUST be able to map the authenticated client to an..."() {
-        given: "a client holding the valid token, and one without it"
+        given: "an existing user created by the authenticated client"
         String userName = "w7_acl_${UUID.randomUUID().toString().substring(0, 8)}@test.com"
-
-        when: "the authenticated client creates and reads a User"
+        String invalidAuth = "Bearer invalid-${UUID.randomUUID()}"
         Response created = createUser(userName: userName)
-        String id = created.statusCode() == 201 ? created.jsonPath().getString("id") : null
-        Response read = id ? scimRequest().get("/Users/${id}") : null
-
-        and: "unauthenticated and wrongly authenticated clients try the same"
-        Response anonCreate = scimRequestAnonymous().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: "w7_acl_anon_${UUID.randomUUID().toString().substring(0, 8)}@test.com"])).post("/Users")
-        if (anonCreate.statusCode() == 201) {
-            String anonId = anonCreate.jsonPath().getString("id")
-            if (anonId) createdUserIds << anonId
-        }
-        Response anonRead = id ? scimRequestAnonymous().get("/Users/${id}") : null
-        Response badRead = id ? scimRequestAnonymous().header("Authorization", "Bearer invalid-${UUID.randomUUID()}").get("/Users/${id}") : null
-
-        then: "the authenticated client is authorized to retrieve and update, the others are not"
         assert created.statusCode() == 201 : "RFC 7644 2: authenticated client must be authorized to create, status ${created.statusCode()}"
+        String id = created.jsonPath().getString("id")
+        String updatePayload = JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, displayName: "Unauthorized Update"])
+
+        when: "the authenticated client retrieves the User, while unauthenticated and wrongly authenticated clients attempt retrieve, update, and delete"
+        Response read = scimRequest().get("/Users/${id}")
+        Response anonRead = scimRequestAnonymous().get("/Users/${id}")
+        Response badRead = scimRequestAnonymous().header("Authorization", invalidAuth).get("/Users/${id}")
+        Response anonUpdate = scimRequestAnonymous().body(updatePayload).put("/Users/${id}")
+        Response badUpdate = scimRequestAnonymous().header("Authorization", invalidAuth).body(updatePayload).put("/Users/${id}")
+        Response anonDelete = scimRequestAnonymous().delete("/Users/${id}")
+        Response badDelete = scimRequestAnonymous().header("Authorization", invalidAuth).delete("/Users/${id}")
+
+        then: "the authenticated client is authorized to retrieve, while unauthenticated and invalid-token clients are rejected with 401"
         assert read.statusCode() == 200 : "RFC 7644 2: authenticated client must be authorized to retrieve, status ${read.statusCode()}"
-        assert anonCreate.statusCode() == 401 : "RFC 7644 2: unauthenticated client must not be authorized to create, status ${anonCreate.statusCode()}"
         assert anonRead.statusCode() == 401 : "RFC 7644 2: unauthenticated client must not be authorized to retrieve, status ${anonRead.statusCode()}"
-        assert badRead.statusCode() == 401 : "RFC 7644 2: client with an unknown token must not be authorized, status ${badRead.statusCode()}"
+        assert badRead.statusCode() == 401 : "RFC 7644 2: client with an unknown token must not be authorized to retrieve, status ${badRead.statusCode()}"
+        assert anonUpdate.statusCode() == 401 : "RFC 7644 2: unauthenticated client must not be authorized to update, status ${anonUpdate.statusCode()}"
+        assert badUpdate.statusCode() == 401 : "RFC 7644 2: client with an unknown token must not be authorized to update, status ${badUpdate.statusCode()}"
+        assert anonDelete.statusCode() == 401 : "RFC 7644 2: unauthenticated client must not be authorized to delete, status ${anonDelete.statusCode()}"
+        assert badDelete.statusCode() == 401 : "RFC 7644 2: client with an unknown token must not be authorized to delete, status ${badDelete.statusCode()}"
     }
 
     // RFC 7644 section 2.2 (Anonymous Requests), MAY, lines 382-386

@@ -7,6 +7,7 @@ import org.opentest4j.TestAbortedException
 import spock.lang.Shared
 
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 
 /**
  * Shared base class for RFC 9967 (SCIM Profile for Security Event Tokens) specifications.
@@ -22,17 +23,33 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     static final String PROV_PREFIX = "urn:ietf:params:scim:event:prov:"
 
     @Shared List<String> asyncUserNames = new CopyOnWriteArrayList<>()
+    @Shared List<String> asyncGroupDisplayNames = new CopyOnWriteArrayList<>()
 
     def cleanupSpec() {
-        asyncUserNames.unique().each { String name ->
-            try {
-                Response r = scimRequestQuiet().queryParam("filter", "userName eq \"${name}\"").get("/Users")
-                if (r.statusCode() == 200) {
-                    (r.jsonPath().getList("Resources") ?: []).each { Map u ->
-                        if (u.userName == name && u.id) deleteUser(u.id as String)
+        try {
+            asyncGroupDisplayNames.unique().each { String displayName ->
+                try {
+                    Response r = scimRequestQuiet().queryParam("filter", "displayName eq \"${displayName}\"").get("/Groups")
+                    if (r.statusCode() == 200) {
+                        (r.jsonPath().getList("Resources") ?: []).each { Map g ->
+                            if (g.displayName == displayName && g.id) deleteGroup(g.id as String)
+                        }
                     }
-                }
-            } catch (Exception ignored) {}
+                } catch (Exception ignored) {}
+            }
+            asyncUserNames.unique().each { String name ->
+                try {
+                    Response r = scimRequestQuiet().queryParam("filter", "userName eq \"${name}\"").get("/Users")
+                    if (r.statusCode() == 200) {
+                        (r.jsonPath().getList("Resources") ?: []).each { Map u ->
+                            if (u.userName == name && u.id) deleteUser(u.id as String)
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        } finally {
+            asyncGroupDisplayNames.clear()
+            asyncUserNames.clear()
         }
     }
 
@@ -93,8 +110,19 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
         return [id: id, userName: userName]
     }
 
+    protected static int pollTimeoutMs() {
+        return ValidatorConfiguration.current().rfc9967Poll.timeoutMs
+    }
+
+    protected static int pollIntervalMs() {
+        return ValidatorConfiguration.current().rfc9967Poll.intervalMs
+    }
+
     protected String findUserId(String userName) {
-        for (int i = 0; i < 20; i++) {
+        int timeoutMs = pollTimeoutMs()
+        int intervalMs = pollIntervalMs()
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        while (true) {
             Response r = scimRequestQuiet().queryParam("filter", "userName eq \"${userName}\"").get("/Users")
             if (r.statusCode() == 200) {
                 Map match = (r.jsonPath().getList("Resources") ?: []).find { it.userName == userName } as Map
@@ -103,9 +131,13 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
                     return match.id as String
                 }
             }
-            sleep(250)
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            if (remainingMs <= 0L) {
+                ScimOutput.note("Timed out after ${timeoutMs}ms waiting for async user '${userName}' to appear in /Users")
+                return null
+            }
+            sleep(Math.min(intervalMs as long, remainingMs))
         }
-        return null
     }
 
     protected String resolveUrl(String ref) {
@@ -117,18 +149,35 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
         return scimRequestQuiet().accept("*/*").baseUri(safeUrl).basePath("").get()
     }
 
+    protected Response pollEventUrl(String url, String description) {
+        int timeoutMs = pollTimeoutMs()
+        int intervalMs = pollIntervalMs()
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        int attempts = 0
+        while (true) {
+            attempts++
+            Response r = getUrl(url)
+            if (!(r.statusCode() in [202, 404])) {
+                return r
+            }
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            if (remainingMs <= 0L) {
+                throw new AssertionError(
+                    "Timed out after ${timeoutMs}ms polling ${description} '${url}' " +
+                        "(${attempts} attempt(s), last HTTP status: ${r.statusCode()}; " +
+                        "configure SCIM_RFC9967_POLL_TIMEOUT_MS or -Dscim.rfc9967.pollTimeoutMs to increase)"
+                )
+            }
+            sleep(Math.min(intervalMs as long, remainingMs))
+        }
+    }
+
     /** GET the Location header of an accepted response (same origin only, polling while not ready). */
     protected Response getLocation(Response accepted) {
         String loc = accepted.header("Location")
         assert loc : "RFC 9967 2.5.1.1: the 202 response must carry a Location header"
         String url = resolveUrl(loc)
-        Response r = null
-        for (int i = 0; i < 10; i++) {
-            r = getUrl(url)
-            if (!(r.statusCode() in [202, 404])) break
-            sleep(500)
-        }
-        return r
+        return pollEventUrl(url, "RFC 9967 Location")
     }
 
     protected Map parseClaims(Response r) {
@@ -206,9 +255,10 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
         if (!isBulkSupported()) throw new TestAbortedException("Bulk is not supported")
         String tag = UUID.randomUUID().toString().replace('-', '').substring(0, 8)
         String u1 = uniqueUserName(), u2 = uniqueUserName()
+        String groupDisplayName = forwardReference ? "w9967_grp_${tag}" : null
         asyncUserNames << u1 << u2
         List<Map> ops = forwardReference ? [
-            [method: "POST", path: "/Groups", bulkId: "bk-g-${tag}", data: [schemas: [GROUP_SCHEMA], displayName: "w9967_grp_${tag}", members: [[value: "bulkId:bk-u1-${tag}"]]]],
+            [method: "POST", path: "/Groups", bulkId: "bk-g-${tag}", data: [schemas: [GROUP_SCHEMA], displayName: groupDisplayName, members: [[value: "bulkId:bk-u1-${tag}"]]]],
             [method: "POST", path: "/Users", bulkId: "bk-u1-${tag}", data: [schemas: [USER_SCHEMA], userName: u1]],
             [method: "POST", path: "/Users", bulkId: "bk-u2-${tag}", data: [schemas: [USER_SCHEMA], userName: u2]]
         ] : [
@@ -229,6 +279,9 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
             return [synchronous: true, response: r, ops: ops, bulkIds: ops.collect { it.bulkId }, txn: null]
         }
         requireAccepted(r, "bulk")
+        if (groupDisplayName) {
+            asyncGroupDisplayNames << groupDisplayName
+        }
         return [synchronous: false, response: r, ops: ops, bulkIds: ops.collect { it.bulkId }, txn: r.header("Set-Txn")]
     }
 
@@ -240,12 +293,6 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
         String url = resolveUrl(loc)
         if (!url.endsWith(txn)) throw new TestAbortedException("Location does not end with the txn value; cannot locate the per-operation events")
         String opUrl = ScimUrlSecurity.validateSameOriginUrl(state().scimApiUrl, url + ":" + index)
-        Response r = null
-        for (int i = 0; i < 10; i++) {
-            r = getUrl(opUrl)
-            if (r.statusCode() != 404 && r.statusCode() != 202) break
-            sleep(500)
-        }
-        return parseClaims(r)
+        return parseClaims(pollEventUrl(opUrl, "RFC 9967 bulk operation event #${index}"))
     }
 }
