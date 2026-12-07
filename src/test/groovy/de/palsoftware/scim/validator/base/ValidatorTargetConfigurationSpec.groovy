@@ -121,6 +121,114 @@ class ValidatorTargetConfigurationSpec extends Specification {
         keys.each { k, v -> restoreSystemProperty(k, v) }
     }
 
+    def "legacy YAML missing optional retry, polling, and rate-limit keys uses defaults and honors system property overrides"() {
+        given:
+        Map<String, String> keys = [
+            "scim.http.retry429MaxRetries"        : System.getProperty("scim.http.retry429MaxRetries"),
+            "SCIM_HTTP_RETRY_429_MAX_RETRIES"     : System.getProperty("SCIM_HTTP_RETRY_429_MAX_RETRIES"),
+            "scim.http.retry429MaxWaitSeconds"    : System.getProperty("scim.http.retry429MaxWaitSeconds"),
+            "SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS": System.getProperty("SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS"),
+            "scim.rfc9967.pollTimeoutMs"          : System.getProperty("scim.rfc9967.pollTimeoutMs"),
+            "SCIM_RFC9967_POLL_TIMEOUT_MS"        : System.getProperty("SCIM_RFC9967_POLL_TIMEOUT_MS"),
+            "scim.rfc9967.pollIntervalMs"         : System.getProperty("scim.rfc9967.pollIntervalMs"),
+            "SCIM_RFC9967_POLL_INTERVAL_MS"       : System.getProperty("SCIM_RFC9967_POLL_INTERVAL_MS"),
+            "scim.testcontainers.rateLimitEnabled": System.getProperty("scim.testcontainers.rateLimitEnabled"),
+            "SCIM_VALIDATOR_RATE_LIMIT_ENABLED"   : System.getProperty("SCIM_VALIDATOR_RATE_LIMIT_ENABLED")
+        ]
+        Map<String, Object> legacyYamlRoot = [
+            scim: [
+                "base-url"     : "",
+                "api-url"      : "http://localhost:8080",
+                "workspace-id" : "",
+                "auth-token"   : "",
+                "testcontainers": [
+                    "enabled"       : "true",
+                    "postgres-image": "postgres:17-alpine3.23",
+                    "init-image"    : "init:latest",
+                    "api-image"     : "api:latest",
+                    "postgres"      : [
+                        "alias"        : "pg",
+                        "database-name": "scim",
+                        "username"     : "u",
+                        "password"     : "p"
+                    ],
+                    "api"           : [
+                        "port": 8080
+                    ]
+                ]
+            ]
+        ]
+
+        when: "all optional keys are absent from YAML and no system properties are set"
+        keys.keySet().each { System.clearProperty(it) }
+        ValidatorConfiguration.Config defaults = ValidatorConfiguration.parseConfig(legacyYamlRoot)
+
+        and: "non-map intermediate YAML nodes and null values also fall back safely"
+        Map<String, Object> nonMapYamlRoot = [
+            scim: [
+                "base-url"      : "",
+                "api-url"       : "http://localhost:8080",
+                "workspace-id"  : "",
+                "auth-token"    : "",
+                "http"          : "not-a-map",
+                "rfc9967"       : [poll: ["timeout-ms": null]],
+                "testcontainers": [
+                    "enabled"       : "true",
+                    "postgres-image": "postgres:17-alpine3.23",
+                    "init-image"    : "init:latest",
+                    "api-image"     : "api:latest",
+                    "postgres"      : [
+                        "alias"        : "pg",
+                        "database-name": "scim",
+                        "username"     : "u",
+                        "password"     : "p"
+                    ],
+                    "api"           : [
+                        "port"              : 8080,
+                        "rate-limit-enabled": null
+                    ]
+                ]
+            ]
+        ]
+        ValidatorConfiguration.Config fallbackFromNonMap = ValidatorConfiguration.parseConfig(nonMapYamlRoot)
+
+        and: "system properties override missing YAML keys"
+        System.setProperty("scim.http.retry429MaxRetries", "6")
+        System.setProperty("SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS", "25")
+        System.setProperty("scim.rfc9967.pollTimeoutMs", "9000")
+        System.setProperty("SCIM_RFC9967_POLL_INTERVAL_MS", "125")
+        System.setProperty("scim.testcontainers.rateLimitEnabled", "true")
+        ValidatorConfiguration.Config overridden = ValidatorConfiguration.parseConfig(legacyYamlRoot)
+
+        then:
+        defaults.httpRetry.maxRetries == ValidatorConfiguration.HttpRetryConfig.DEFAULT_MAX_RETRIES
+        defaults.httpRetry.maxWaitSeconds == ValidatorConfiguration.HttpRetryConfig.DEFAULT_MAX_WAIT_SECONDS
+        defaults.rfc9967Poll.timeoutMs == ValidatorConfiguration.Rfc9967PollConfig.DEFAULT_TIMEOUT_MS
+        defaults.rfc9967Poll.intervalMs == ValidatorConfiguration.Rfc9967PollConfig.DEFAULT_INTERVAL_MS
+        !defaults.api.rateLimitEnabled
+
+        fallbackFromNonMap.httpRetry.maxRetries == ValidatorConfiguration.HttpRetryConfig.DEFAULT_MAX_RETRIES
+        fallbackFromNonMap.rfc9967Poll.timeoutMs == ValidatorConfiguration.Rfc9967PollConfig.DEFAULT_TIMEOUT_MS
+        !fallbackFromNonMap.api.rateLimitEnabled
+
+        overridden.httpRetry.maxRetries == 6
+        overridden.httpRetry.maxWaitSeconds == 25
+        overridden.rfc9967Poll.timeoutMs == 9000
+        overridden.rfc9967Poll.intervalMs == 125
+        overridden.api.rateLimitEnabled
+
+        when: "an invalid non-integer system property is supplied for a missing optional integer key"
+        System.setProperty("scim.http.retry429MaxRetries", "not-an-int")
+        ValidatorConfiguration.parseConfig(legacyYamlRoot)
+
+        then:
+        IllegalStateException invalidEx = thrown()
+        invalidEx.message.contains("scim.http.retry-on-429.max-retries")
+
+        cleanup:
+        keys.each { k, v -> restoreSystemProperty(k, v) }
+    }
+
     private static void restoreSystemProperty(String key, String previousValue) {
         if (previousValue == null) {
             System.clearProperty(key)

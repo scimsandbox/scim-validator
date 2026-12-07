@@ -70,6 +70,11 @@ class RateLimitRetryFilter implements Filter {
             long delayMs = computeDelayMs(response.getHeader("Retry-After"), attempt)
             // Release the underlying Apache HttpClient connection before issuing the retry
             response.asByteArray()
+            attempt++
+            ScimOutput.note(
+                "HTTP 429 on ${requestSpec.getMethod()} ${requestSpec.getURI()}; " +
+                    "retrying (attempt ${attempt}/${maxRetries}) after ${delayMs}ms"
+            )
             if (delayMs > 0L) {
                 try {
                     sleeper.sleep(delayMs)
@@ -78,12 +83,21 @@ class RateLimitRetryFilter implements Filter {
                     return response
                 }
             }
-            attempt++
             response = replayRequest(requestSpec, responseSpec, context)
         }
         return response
     }
 
+    /**
+     * Replays the HTTP request directly via {@link SendRequestFilter} using a fresh
+     * {@link FilterContextImpl} with an empty remaining filter iterator.
+     *
+     * <p>Filter-chain contract: filters registered <em>before</em> {@code RateLimitRetryFilter}
+     * (such as {@link ScimExchangeCaptureFilter}, redacting log filters, or host-pinning filters
+     * like {@code PinnedTargetHttpSupport.PinnedRestAssuredFilter}) wrap/mutate the request once
+     * before retries and observe the final response after retries complete, whereas filters
+     * appended <em>after</em> {@code RateLimitRetryFilter} only observe the initial attempt.</p>
+     */
     private static Response replayRequest(FilterableRequestSpecification requestSpec,
                                           FilterableResponseSpecification responseSpec,
                                           FilterContext context) {

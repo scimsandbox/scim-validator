@@ -3,7 +3,11 @@ package de.palsoftware.scim.validator.base
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.restassured.RestAssured
+import io.restassured.filter.Filter
+import io.restassured.filter.FilterContext
 import io.restassured.response.Response
+import io.restassured.specification.FilterableRequestSpecification
+import io.restassured.specification.FilterableResponseSpecification
 import spock.lang.Specification
 
 import java.nio.charset.StandardCharsets
@@ -21,6 +25,7 @@ class RateLimitRetryFilterSpec extends Specification {
     private String baseUrl
     private final AtomicInteger serverHits = new AtomicInteger(0)
     private final List<String> observedRawQueries = new CopyOnWriteArrayList<>()
+    private final List<String> observedBeforeHeaders = new CopyOnWriteArrayList<>()
     private volatile int fail429Count = 0
     private volatile String retryAfterValue = null
 
@@ -29,6 +34,7 @@ class RateLimitRetryFilterSpec extends Specification {
         baseUrl = "http://127.0.0.1:${server.address.port}/scim/v2"
         server.createContext("/scim/v2") { HttpExchange ex ->
             observedRawQueries << (ex.requestURI.rawQuery ?: "")
+            observedBeforeHeaders << (ex.requestHeaders.getFirst("X-Before-Filter") ?: "")
             int hit = serverHits.incrementAndGet()
             if (hit <= fail429Count) {
                 if (retryAfterValue != null) {
@@ -268,5 +274,46 @@ class RateLimitRetryFilterSpec extends Specification {
 
         and: "default constructor works cleanly with ValidatorConfiguration defaults"
         new RateLimitRetryFilter() != null
+    }
+
+    def "filter-chain replay contract: filters before retry filter wrap retries and observe final 200 while filters after only observe initial attempt"() {
+        given:
+        fail429Count = 2
+        retryAfterValue = "0"
+        AtomicInteger beforeCalls = new AtomicInteger(0)
+        AtomicInteger beforeObservedStatus = new AtomicInteger(0)
+        AtomicInteger afterCalls = new AtomicInteger(0)
+        AtomicInteger afterObservedStatus = new AtomicInteger(0)
+        Filter beforeFilter = { FilterableRequestSpecification req, FilterableResponseSpecification res, FilterContext ctx ->
+            beforeCalls.incrementAndGet()
+            req.header("X-Before-Filter", "applied-once")
+            Response r = ctx.next(req, res)
+            beforeObservedStatus.set(r.statusCode())
+            return r
+        } as Filter
+        Filter afterFilter = { FilterableRequestSpecification req, FilterableResponseSpecification res, FilterContext ctx ->
+            afterCalls.incrementAndGet()
+            Response r = ctx.next(req, res)
+            afterObservedStatus.set(r.statusCode())
+            return r
+        } as Filter
+        RateLimitRetryFilter retryFilter = new RateLimitRetryFilter(3, 15, { long ms -> }, Clock.systemUTC())
+
+        when:
+        Response response = RestAssured.given()
+            .baseUri(baseUrl)
+            .filter(beforeFilter)
+            .filter(retryFilter)
+            .filter(afterFilter)
+            .get("/Users")
+
+        then:
+        response.statusCode() == 200
+        serverHits.get() == 3
+        beforeCalls.get() == 1
+        beforeObservedStatus.get() == 200
+        observedBeforeHeaders == ["applied-once", "applied-once", "applied-once"]
+        afterCalls.get() == 1
+        afterObservedStatus.get() == 429
     }
 }

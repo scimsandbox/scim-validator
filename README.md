@@ -63,7 +63,7 @@ Add the dependency (use `<scope>test</scope>` for test-only consumers, or omit
 <dependency>
     <groupId>de.pal-software.scim</groupId>
     <artifactId>scim-validator</artifactId>
-    <version>0.1.4</version>
+    <version>x.y.z</version> <!-- replace with latest release version -->
     <scope>test</scope>
 </dependency>
 ```
@@ -73,7 +73,9 @@ in transitively. Provide your own `ScimBootstrapProvider` implementation (via
 `java.util.ServiceLoader`, returning either `ScimRuntimeConfiguration.forBaseUrl(baseUrl, authToken)`
 or `new ScimRuntimeConfiguration(apiUrl, workspaceId, authToken)`, with optional
 `close()` cleanup) to supply the target URL and auth token, then invoke the
-suite with any JUnit Platform-compatible runner.
+suite with any JUnit Platform-compatible runner. `ScimBaseSpec` retains
+bootstrapped `ScimBootstrapProvider` instances and invokes `close()`
+automatically via a JVM shutdown hook.
 
 ## Running the Suite
 
@@ -167,6 +169,11 @@ The default values come from `src/main/resources/validator-application.yml`.
 `SCIM_WORKSPACE_ID` mode. If neither explicit base URL nor workspace/token is
 provided, the suite falls back to bootstrap when Testcontainers is enabled.
 
+Note that `scim.rfc9967.poll.timeout-ms` (`SCIM_RFC9967_POLL_TIMEOUT_MS` /
+`-Dscim.rfc9967.pollTimeoutMs`) bounds the inter-poll deadline across polling
+attempts, while individual HTTP requests may additionally wait for HTTP `429`
+`Retry-After` backoff.
+
 ### Capability Overrides
 
 The suite discovers server capabilities dynamically via `/ServiceProviderConfig`, `/ResourceTypes/User`, and feature probing. You can explicitly force or disable capability gating for targeted compliance testing using the `-Dscim.capability.<name>=true|false` system property:
@@ -189,7 +196,8 @@ Supported capability keys: `patch`, `bulk`, `sort`, `etag`, `filter`, `changepas
   `src/test/groovy` so the heavier test-only dependencies stay out of the
   published library artifact.
 - `ScimBaseSpec` discovers runtime environments through
-  `java.util.ServiceLoader<ScimBootstrapProvider>`.
+  `java.util.ServiceLoader<ScimBootstrapProvider>`, retains bootstrapped
+  providers, and invokes `close()` automatically via a JVM shutdown hook.
 - The base helpers capture HTTP exchanges and remove `Authorization` from the
   recorded request headers.
 

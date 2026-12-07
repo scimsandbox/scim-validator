@@ -12,6 +12,12 @@ import java.util.concurrent.TimeUnit
 /**
  * Shared base class for RFC 9967 (SCIM Profile for Security Event Tokens) specifications.
  * Provides helper logic, event token parsers, async polling, and test lifecycle cleanup.
+ *
+ * <p>Note on polling timeouts: {@code scim.rfc9967.poll.timeout-ms}
+ * ({@code SCIM_RFC9967_POLL_TIMEOUT_MS} / {@code -Dscim.rfc9967.pollTimeoutMs}) bounds the
+ * inter-poll deadline across attempts in {@link #pollEventUrl(String, String)} and
+ * {@link #findUserId(String)}, while individual HTTP requests may additionally wait for
+ * HTTP {@code 429} {@code Retry-After} backoff configured via {@link RateLimitRetryFilter}.</p>
  */
 abstract class Rfc9967BaseSpec extends ScimBaseSpec {
 
@@ -121,7 +127,8 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     protected String findUserId(String userName) {
         int timeoutMs = pollTimeoutMs()
         int intervalMs = pollIntervalMs()
-        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        long startNanos = System.nanoTime()
+        long deadlineNanos = startNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (true) {
             Response r = scimRequestQuiet().queryParam("filter", "userName eq \"${userName}\"").get("/Users")
             if (r.statusCode() == 200) {
@@ -131,9 +138,14 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
                     return match.id as String
                 }
             }
-            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            long nowNanos = System.nanoTime()
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nowNanos)
             if (remainingMs <= 0L) {
-                ScimOutput.note("Timed out after ${timeoutMs}ms waiting for async user '${userName}' to appear in /Users")
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - startNanos)
+                ScimOutput.note(
+                    "Timed out after ${elapsedMs}ms (poll timeout ${timeoutMs}ms) " +
+                        "waiting for async user '${userName}' to appear in /Users"
+                )
                 return null
             }
             sleep(Math.min(intervalMs as long, remainingMs))
@@ -152,7 +164,8 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     protected Response pollEventUrl(String url, String description) {
         int timeoutMs = pollTimeoutMs()
         int intervalMs = pollIntervalMs()
-        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        long startNanos = System.nanoTime()
+        long deadlineNanos = startNanos + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         int attempts = 0
         while (true) {
             attempts++
@@ -160,10 +173,12 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
             if (!(r.statusCode() in [202, 404])) {
                 return r
             }
-            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime())
+            long nowNanos = System.nanoTime()
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - nowNanos)
             if (remainingMs <= 0L) {
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(nowNanos - startNanos)
                 throw new AssertionError(
-                    "Timed out after ${timeoutMs}ms polling ${description} '${url}' " +
+                    "Timed out after ${elapsedMs}ms (poll timeout ${timeoutMs}ms) polling ${description} '${url}' " +
                         "(${attempts} attempt(s), last HTTP status: ${r.statusCode()}; " +
                         "configure SCIM_RFC9967_POLL_TIMEOUT_MS or -Dscim.rfc9967.pollTimeoutMs to increase)"
                 )

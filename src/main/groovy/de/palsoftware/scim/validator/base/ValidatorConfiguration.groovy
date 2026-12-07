@@ -60,6 +60,10 @@ final class ValidatorConfiguration {
         }
 
         Map<String, Object> root = (Map<String, Object>) new YamlSlurper().parse(inputStream)
+        return parseConfig(root)
+    }
+
+    static Config parseConfig(Map<String, Object> root) {
         return new Config(
             stringValue(root, "scim.base-url"),
             stringValue(root, "scim.api-url"),
@@ -77,15 +81,40 @@ final class ValidatorConfiguration {
             ),
             new ApiConfig(
                 intValue(root, "scim.testcontainers.api.port"),
-                booleanValue(root, "scim.testcontainers.api.rate-limit-enabled")
+                optionalBooleanValue(
+                    root,
+                    "scim.testcontainers.api.rate-limit-enabled",
+                    "SCIM_VALIDATOR_RATE_LIMIT_ENABLED",
+                    false
+                )
             ),
             new HttpRetryConfig(
-                intValue(root, "scim.http.retry-on-429.max-retries"),
-                intValue(root, "scim.http.retry-on-429.max-wait-seconds")
+                optionalIntValue(
+                    root,
+                    "scim.http.retry-on-429.max-retries",
+                    "SCIM_HTTP_RETRY_429_MAX_RETRIES",
+                    HttpRetryConfig.DEFAULT_MAX_RETRIES
+                ),
+                optionalIntValue(
+                    root,
+                    "scim.http.retry-on-429.max-wait-seconds",
+                    "SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS",
+                    HttpRetryConfig.DEFAULT_MAX_WAIT_SECONDS
+                )
             ),
             new Rfc9967PollConfig(
-                intValue(root, "scim.rfc9967.poll.timeout-ms"),
-                intValue(root, "scim.rfc9967.poll.interval-ms")
+                optionalIntValue(
+                    root,
+                    "scim.rfc9967.poll.timeout-ms",
+                    "SCIM_RFC9967_POLL_TIMEOUT_MS",
+                    Rfc9967PollConfig.DEFAULT_TIMEOUT_MS
+                ),
+                optionalIntValue(
+                    root,
+                    "scim.rfc9967.poll.interval-ms",
+                    "SCIM_RFC9967_POLL_INTERVAL_MS",
+                    Rfc9967PollConfig.DEFAULT_INTERVAL_MS
+                )
             )
         )
     }
@@ -113,6 +142,42 @@ final class ValidatorConfiguration {
         } catch (NumberFormatException exception) {
             throw new IllegalStateException("Invalid integer configuration value for ${path}: ${value}", exception)
         }
+    }
+
+    private static boolean optionalBooleanValue(Map<String, Object> root,
+                                                String path,
+                                                String envVarName,
+                                                boolean defaultValue) {
+        if (hasPath(root, path)) {
+            return booleanValue(root, path)
+        }
+        return Boolean.parseBoolean(resolveValue("\${${envVarName}:${defaultValue}}"))
+    }
+
+    private static int optionalIntValue(Map<String, Object> root,
+                                        String path,
+                                        String envVarName,
+                                        int defaultValue) {
+        if (hasPath(root, path)) {
+            return intValue(root, path)
+        }
+        String resolved = resolveValue("\${${envVarName}:${defaultValue}}")
+        try {
+            return Integer.parseInt(resolved)
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Invalid integer configuration value for ${path}: ${resolved}", exception)
+        }
+    }
+
+    private static boolean hasPath(Map<String, Object> root, String path) {
+        Object current = root
+        for (String segment : path.split("\\.")) {
+            if (!(current instanceof Map) || !((Map<?, ?>) current).containsKey(segment)) {
+                return false
+            }
+            current = ((Map<?, ?>) current).get(segment)
+        }
+        return current != null
     }
 
     private static Object requiredValue(Map<String, Object> root, String path) {

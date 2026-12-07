@@ -24,9 +24,12 @@ interface ScimBootstrapProvider extends AutoCloseable {
 
     /**
      * Release any resources allocated by {@link #bootstrap()}.
-     * {@link ScimBaseSpec} does not invoke {@code close()} automatically; this hook
-     * defines a standard lifecycle contract for external callers and JVM-scoped owners.
-     * Implementations that manage JVM-scoped environments may leave this as a no-op.
+     * {@link ScimBaseSpec} retains bootstrapped providers and invokes {@code close()}
+     * automatically via a JVM shutdown hook. External callers that bootstrap a provider
+     * directly may also invoke {@code close()} explicitly (e.g. via try-with-resources).
+     * Because {@link java.util.ServiceLoader} may instantiate a provider per spec class,
+     * implementations delegating to JVM-scoped singletons should make {@code close()}
+     * idempotent (or leave it as a no-op if managed externally).
      */
     @Override
     default void close() {

@@ -114,6 +114,7 @@ class Rfc9967SecurityPollingSpec extends Specification {
         summary.testsSucceededCount == 1
         summary.testsFailedCount == 0
         userPollGets.get() == 2
+        deletedUserIds.contains("usr-appeared-1")
 
         cleanup:
         PollingTimeoutProbe.onUserAppearSwitch = null
@@ -367,7 +368,7 @@ class Rfc9967SecurityPollingSpec extends Specification {
 
             then:
             AssertionError locErr = thrown()
-            locErr.message.contains("Timed out after 60ms")
+            locErr.message =~ /Timed out after \d+ms \(poll timeout 60ms\)/
             locErr.message.contains("SCIM_RFC9967_POLL_TIMEOUT_MS")
 
             when:
@@ -376,7 +377,7 @@ class Rfc9967SecurityPollingSpec extends Specification {
 
             then:
             AssertionError bulkErr = thrown()
-            bulkErr.message.contains("Timed out after 60ms")
+            bulkErr.message =~ /Timed out after \d+ms \(poll timeout 60ms\)/
             bulkErr.message.contains("bulk operation event #0")
 
             when:

@@ -37,6 +37,9 @@ import java.net.UnknownHostException
 abstract class ScimBaseSpec extends Specification {
 
     private static final InheritableThreadLocal<RuntimeState> STATE = new InheritableThreadLocal<>()
+    private static final Object BOOTSTRAP_SHUTDOWN_LOCK = new Object()
+    private static final List<ScimBootstrapProvider> REGISTERED_BOOTSTRAP_PROVIDERS = new ArrayList<>()
+    private static boolean bootstrapShutdownHookRegistered = false
 
     static final int DEFAULT_HTTP_CONNECT_TIMEOUT_MS = 10_000
     static final int DEFAULT_HTTP_SOCKET_TIMEOUT_MS = 60_000
@@ -228,12 +231,45 @@ abstract class ScimBaseSpec extends Specification {
 
     def setupSpec() {
         refreshConfiguration()
-        configureRestAssured()
         loadServiceProviderConfig()
     }
 
     static void resetRunState() {
         STATE.remove()
+    }
+
+    static void registerBootstrapProviderForShutdown(ScimBootstrapProvider provider) {
+        if (provider == null) {
+            return
+        }
+        synchronized (BOOTSTRAP_SHUTDOWN_LOCK) {
+            boolean alreadyRegistered = REGISTERED_BOOTSTRAP_PROVIDERS.any { it.is(provider) }
+            if (!alreadyRegistered) {
+                REGISTERED_BOOTSTRAP_PROVIDERS.add(provider)
+            }
+            if (!bootstrapShutdownHookRegistered) {
+                Runtime.runtime.addShutdownHook(new Thread(
+                    ScimBaseSpec::closeBootstrapProviders,
+                    "scim-bootstrap-provider-shutdown"
+                ))
+                bootstrapShutdownHookRegistered = true
+            }
+        }
+    }
+
+    static void closeBootstrapProviders() {
+        List<ScimBootstrapProvider> providersToClose
+        synchronized (BOOTSTRAP_SHUTDOWN_LOCK) {
+            providersToClose = new ArrayList<>(REGISTERED_BOOTSTRAP_PROVIDERS)
+            REGISTERED_BOOTSTRAP_PROVIDERS.clear()
+        }
+        for (ScimBootstrapProvider provider : providersToClose) {
+            try {
+                provider.close()
+            } catch (Exception e) {
+                System.err.println("WARNING: Failed to close ScimBootstrapProvider ${provider.class.name}: ${e.message}")
+            }
+        }
     }
 
     protected static void refreshConfiguration() {
@@ -252,11 +288,14 @@ abstract class ScimBaseSpec extends Specification {
                 if (!providers.hasNext()) {
                     throw new IllegalStateException(
                         "No ScimBootstrapProvider found on the classpath. " +
-                        "Add the scim-validator test-jar to enable the Testcontainers bootstrap, or " +
-                        "configure SCIM_BASE_URL and SCIM_AUTH_TOKEN to target an existing endpoint."
+                        "Provide a ScimBootstrapProvider implementation via ServiceLoader, or " +
+                        "configure SCIM_BASE_URL and SCIM_AUTH_TOKEN (or SCIM_API_URL, SCIM_WORKSPACE_ID, and SCIM_AUTH_TOKEN) " +
+                        "to target an existing endpoint."
                     )
                 }
-                ScimRuntimeConfiguration runtimeConfiguration = providers.next().bootstrap()
+                ScimBootstrapProvider provider = providers.next()
+                registerBootstrapProviderForShutdown(provider)
+                ScimRuntimeConfiguration runtimeConfiguration = provider.bootstrap()
                 applyRuntimeConfiguration(currentState, runtimeConfiguration)
                 return
             }
@@ -275,7 +314,7 @@ abstract class ScimBaseSpec extends Specification {
         }
 
         if (explicitBaseUrl != null && !explicitBaseUrl.isBlank()) {
-            applyExplicitBaseUrl(currentState, explicitBaseUrl)
+            applyExplicitBaseUrl(currentState, explicitBaseUrl, "SCIM_BASE_URL")
         } else {
             if (currentState.workspaceId == null || currentState.workspaceId.isBlank()) {
                 throw new IllegalStateException("SCIM_WORKSPACE_ID or -Dscim.workspaceId must be configured when SCIM_BASE_URL is not set")
@@ -299,12 +338,12 @@ abstract class ScimBaseSpec extends Specification {
         currentState.workspaceId = runtimeConfiguration.workspaceId
         currentState.authToken = runtimeConfiguration.authToken
         if (hasText(runtimeConfiguration.baseUrl)) {
-            applyExplicitBaseUrl(currentState, runtimeConfiguration.baseUrl)
+            applyExplicitBaseUrl(currentState, runtimeConfiguration.baseUrl, "ScimBootstrapProvider.baseUrl")
         } else {
             if (!hasText(currentState.workspaceId)) {
                 throw new IllegalStateException("ScimBootstrapProvider.bootstrap() must return a non-blank workspaceId when baseUrl is not set")
             }
-            ScimUrlSecurity.validateOriginUri(runtimeConfiguration.apiUrl, "SCIM_API_URL")
+            ScimUrlSecurity.validateOriginUri(runtimeConfiguration.apiUrl, "ScimBootstrapProvider.apiUrl")
             currentState.scimApiUrl = ScimUrlSecurity.stripTrailingSlashes(runtimeConfiguration.apiUrl.trim())
             currentState.basePath = "/ws/${currentState.workspaceId}/scim/v2"
             currentState.baseUrl = "${currentState.scimApiUrl}${currentState.basePath}"
@@ -312,9 +351,9 @@ abstract class ScimBaseSpec extends Specification {
         currentState.configured = true
     }
 
-    private static void applyExplicitBaseUrl(RuntimeState currentState, String explicitBaseUrl) {
+    private static void applyExplicitBaseUrl(RuntimeState currentState, String explicitBaseUrl, String sourceLabel) {
         String normalizedBaseUrl = ScimUrlSecurity.stripTrailingSlashes(explicitBaseUrl.trim())
-        URI uri = ScimUrlSecurity.validateOriginUri(normalizedBaseUrl, "SCIM_BASE_URL")
+        URI uri = ScimUrlSecurity.validateOriginUri(normalizedBaseUrl, sourceLabel)
         currentState.scimApiUrl = "${uri.scheme}://${uri.rawAuthority}"
         currentState.basePath = uri.path != null && !uri.path.isBlank() ? uri.path : "/"
         currentState.baseUrl = normalizedBaseUrl
@@ -354,9 +393,13 @@ abstract class ScimBaseSpec extends Specification {
         return restAssuredConfigOverride ?: SCIM_REST_ASSURED_CONFIG
     }
 
+    /**
+     * Retained as a no-op backward-compatibility shim for subclasses and callers.
+     * Per-request configuration is applied via {@link #activeRestAssuredConfig()} to avoid
+     * mutating global {@link RestAssured#config} across concurrent validator runs.
+     */
     protected static void configureRestAssured() {
-        // Per-request configuration is applied via activeRestAssuredConfig() to avoid mutating
-        // global RestAssured.config across concurrent validator runs.
+        // Intentional no-op shim; see Javadoc.
     }
 
     protected static RequestLoggingFilter createRedactingRequestLoggingFilter(PrintStream stream = System.out) {
@@ -778,7 +821,7 @@ abstract class ScimBaseSpec extends Specification {
         if (response != null && response.statusCode() == 201) {
             try {
                 String id = response.jsonPath().getString("id")
-                if (id) createdUserIds << id
+                if (id && !createdUserIds.contains(id)) createdUserIds << id
             } catch (Exception ignored) {}
         }
     }

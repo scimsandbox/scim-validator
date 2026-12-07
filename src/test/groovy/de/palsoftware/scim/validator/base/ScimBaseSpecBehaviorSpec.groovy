@@ -123,6 +123,91 @@ class ScimBaseSpecBehaviorSpec extends Specification {
         then:
         IllegalStateException wsEx = thrown()
         wsEx.message.contains("workspaceId")
+
+        when: "invalid SPI baseUrl reports ScimBootstrapProvider.baseUrl rather than SCIM_BASE_URL"
+        TestBehaviorHarness.applyConfig(new ScimBaseSpec.RuntimeState(), ScimRuntimeConfiguration.forBaseUrl("ftp://invalid", "tok"))
+
+        then:
+        IllegalArgumentException baseUrlEx = thrown()
+        baseUrlEx.message.contains("ScimBootstrapProvider.baseUrl")
+        !baseUrlEx.message.contains("SCIM_BASE_URL")
+
+        when: "invalid SPI apiUrl reports ScimBootstrapProvider.apiUrl rather than SCIM_API_URL"
+        TestBehaviorHarness.applyConfig(new ScimBaseSpec.RuntimeState(), new ScimRuntimeConfiguration("ftp://invalid", "ws-1", "tok"))
+
+        then:
+        IllegalArgumentException apiUrlEx = thrown()
+        apiUrlEx.message.contains("ScimBootstrapProvider.apiUrl")
+        !apiUrlEx.message.contains("SCIM_API_URL")
+    }
+
+    def "bootstrapped ScimBootstrapProvider instances are retained, deduplicated, closed on shutdown, and isolate close failures"() {
+        given:
+        def lockField = ScimBaseSpec.class.getDeclaredField("BOOTSTRAP_SHUTDOWN_LOCK")
+        lockField.setAccessible(true)
+        Object shutdownLock = lockField.get(null)
+        def providersField = ScimBaseSpec.class.getDeclaredField("REGISTERED_BOOTSTRAP_PROVIDERS")
+        providersField.setAccessible(true)
+        List<ScimBootstrapProvider> registeredProviders = (List<ScimBootstrapProvider>) providersField.get(null)
+        List<ScimBootstrapProvider> savedProviders
+        synchronized (shutdownLock) {
+            savedProviders = new ArrayList<>(registeredProviders)
+            registeredProviders.clear()
+        }
+
+        List<String> closedEvents = []
+        ScimBootstrapProvider first = new ScimBootstrapProvider() {
+            @Override
+            ScimRuntimeConfiguration bootstrap() {
+                return ScimRuntimeConfiguration.forBaseUrl("https://first.example.test/scim/v2", "tok")
+            }
+
+            @Override
+            void close() {
+                closedEvents << "first"
+            }
+        }
+        ScimBootstrapProvider failing = new ScimBootstrapProvider() {
+            @Override
+            ScimRuntimeConfiguration bootstrap() {
+                return ScimRuntimeConfiguration.forBaseUrl("https://failing.example.test/scim/v2", "tok")
+            }
+
+            @Override
+            void close() {
+                closedEvents << "failing"
+                throw new RuntimeException("simulated close failure")
+            }
+        }
+        ScimBootstrapProvider third = new ScimBootstrapProvider() {
+            @Override
+            ScimRuntimeConfiguration bootstrap() {
+                return ScimRuntimeConfiguration.forBaseUrl("https://third.example.test/scim/v2", "tok")
+            }
+
+            @Override
+            void close() {
+                closedEvents << "third"
+            }
+        }
+
+        when:
+        ScimBaseSpec.registerBootstrapProviderForShutdown(null)
+        ScimBaseSpec.registerBootstrapProviderForShutdown(first)
+        ScimBaseSpec.registerBootstrapProviderForShutdown(first)
+        ScimBaseSpec.registerBootstrapProviderForShutdown(failing)
+        ScimBaseSpec.registerBootstrapProviderForShutdown(third)
+        ScimBaseSpec.closeBootstrapProviders()
+        ScimBaseSpec.closeBootstrapProviders()
+
+        then:
+        closedEvents == ["first", "failing", "third"]
+
+        cleanup:
+        synchronized (shutdownLock) {
+            registeredProviders.clear()
+            registeredProviders.addAll(savedProviders)
+        }
     }
 
     def "scimRequestAnonymous honors restAssuredConfigOverride and configureRestAssured does not mutate global RestAssured.config"() {
@@ -178,6 +263,14 @@ class ScimBaseSpecBehaviorSpec extends Specification {
                 String raw = new String(ex.requestBody.readAllBytes(), StandardCharsets.UTF_8)
                 capturedBody.set(new JsonSlurper().parseText(raw) as Map)
                 byte[] resp = JsonOutput.toJson([id: "u-created-1"]).getBytes(StandardCharsets.UTF_8)
+                ex.responseHeaders.set("Content-Type", "application/scim+json")
+                ex.sendResponseHeaders(201, resp.length)
+                ex.responseBody.write(resp)
+                ex.close()
+                return
+            }
+            if (path.endsWith("/NewUser201")) {
+                byte[] resp = JsonOutput.toJson([id: "u-raw-2"]).getBytes(StandardCharsets.UTF_8)
                 ex.responseHeaders.set("Content-Type", "application/scim+json")
                 ex.sendResponseHeaders(201, resp.length)
                 ex.responseBody.write(resp)
@@ -262,10 +355,13 @@ class ScimBaseSpecBehaviorSpec extends Specification {
 
             when:
             Response created = createFullUser(immutableOverrides)
+            Response rawCreated = RestAssured.given().baseUri(targetUrl).post("/NewUser201")
             Response badJson = RestAssured.given().baseUri(targetUrl).post("/BadJson201")
             Response noId = RestAssured.given().baseUri(targetUrl).post("/NoId201")
             Response err400 = RestAssured.given().baseUri(targetUrl).post("/Err400")
             trackUserIfCreated(created)
+            trackUserIfCreated(rawCreated)
+            trackUserIfCreated(rawCreated)
             trackUserIfCreated(badJson)
             trackUserIfCreated(noId)
             trackUserIfCreated(err400)
@@ -274,7 +370,7 @@ class ScimBaseSpecBehaviorSpec extends Specification {
             then:
             created.statusCode() == 201
             immutableOverrides.get("includeEnterprise") == true
-            createdUserIds == ["u-created-1", "u-created-1"]
+            createdUserIds == ["u-created-1", "u-raw-2"]
         }
     }
 }
