@@ -95,7 +95,7 @@ class ScimSecurityHardeningSpec extends Specification {
     }
 
     @Unroll
-    def "same-origin URL resolver accepts valid relative, query-only, http->https:443 upgrade, and empty-base-path URLs including JDK-8272702 (#base -> #candidate)"() {
+    def "same-origin URL resolver accepts valid relative, query-only, http->https:443 upgrade, and empty-base-path URLs including JDK-8272702 (#origin | #base -> #candidate)"() {
         expect:
         ScimUrlSecurity.resolveSameOriginUrl(origin, base, candidate) == expected
 

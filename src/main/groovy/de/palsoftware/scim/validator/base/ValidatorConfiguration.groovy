@@ -5,16 +5,20 @@ import groovy.yaml.YamlSlurper
 final class ValidatorConfiguration {
 
     private static final String CONFIG_RESOURCE = "/validator-application.yml"
-    private static final Map<String, String> SYSTEM_PROPERTY_ALIASES = Map.of(
-        "SCIM_BASE_URL", "scim.baseUrl",
-        "SCIM_API_URL", "scim.apiUrl",
-        "SCIM_WORKSPACE_ID", "scim.workspaceId",
-        "SCIM_AUTH_TOKEN", "scim.authToken",
-        "SCIM_TESTCONTAINERS_ENABLED", "scim.testcontainers.enabled",
-        "SCIM_VALIDATOR_POSTGRES_IMAGE", "scim.testcontainers.postgresImage",
-        "SCIM_VALIDATOR_INIT_IMAGE", "scim.testcontainers.initImage",
-        "SCIM_VALIDATOR_API_IMAGE", "scim.testcontainers.apiImage",
-        "SCIM_VALIDATOR_RATE_LIMIT_ENABLED", "scim.testcontainers.rateLimitEnabled"
+    private static final Map<String, String> SYSTEM_PROPERTY_ALIASES = Map.ofEntries(
+        Map.entry("SCIM_BASE_URL", "scim.baseUrl"),
+        Map.entry("SCIM_API_URL", "scim.apiUrl"),
+        Map.entry("SCIM_WORKSPACE_ID", "scim.workspaceId"),
+        Map.entry("SCIM_AUTH_TOKEN", "scim.authToken"),
+        Map.entry("SCIM_HTTP_RETRY_429_MAX_RETRIES", "scim.http.retry429MaxRetries"),
+        Map.entry("SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS", "scim.http.retry429MaxWaitSeconds"),
+        Map.entry("SCIM_RFC9967_POLL_TIMEOUT_MS", "scim.rfc9967.pollTimeoutMs"),
+        Map.entry("SCIM_RFC9967_POLL_INTERVAL_MS", "scim.rfc9967.pollIntervalMs"),
+        Map.entry("SCIM_TESTCONTAINERS_ENABLED", "scim.testcontainers.enabled"),
+        Map.entry("SCIM_VALIDATOR_POSTGRES_IMAGE", "scim.testcontainers.postgresImage"),
+        Map.entry("SCIM_VALIDATOR_INIT_IMAGE", "scim.testcontainers.initImage"),
+        Map.entry("SCIM_VALIDATOR_API_IMAGE", "scim.testcontainers.apiImage"),
+        Map.entry("SCIM_VALIDATOR_RATE_LIMIT_ENABLED", "scim.testcontainers.rateLimitEnabled")
     )
     private static final Config DEFAULT_CONFIG = load()
     private static final InheritableThreadLocal<Config> CURRENT_OVERRIDE = new InheritableThreadLocal<>()
@@ -39,7 +43,9 @@ final class ValidatorConfiguration {
             base.initImage,
             base.apiImage,
             base.postgres,
-            base.api
+            base.api,
+            base.httpRetry,
+            base.rfc9967Poll
         ))
     }
 
@@ -54,6 +60,10 @@ final class ValidatorConfiguration {
         }
 
         Map<String, Object> root = (Map<String, Object>) new YamlSlurper().parse(inputStream)
+        return parseConfig(root)
+    }
+
+    static Config parseConfig(Map<String, Object> root) {
         return new Config(
             stringValue(root, "scim.base-url"),
             stringValue(root, "scim.api-url"),
@@ -71,7 +81,40 @@ final class ValidatorConfiguration {
             ),
             new ApiConfig(
                 intValue(root, "scim.testcontainers.api.port"),
-                booleanValue(root, "scim.testcontainers.api.rate-limit-enabled")
+                optionalBooleanValue(
+                    root,
+                    "scim.testcontainers.api.rate-limit-enabled",
+                    "SCIM_VALIDATOR_RATE_LIMIT_ENABLED",
+                    false
+                )
+            ),
+            new HttpRetryConfig(
+                optionalIntValue(
+                    root,
+                    "scim.http.retry-on-429.max-retries",
+                    "SCIM_HTTP_RETRY_429_MAX_RETRIES",
+                    HttpRetryConfig.DEFAULT_MAX_RETRIES
+                ),
+                optionalIntValue(
+                    root,
+                    "scim.http.retry-on-429.max-wait-seconds",
+                    "SCIM_HTTP_RETRY_429_MAX_WAIT_SECONDS",
+                    HttpRetryConfig.DEFAULT_MAX_WAIT_SECONDS
+                )
+            ),
+            new Rfc9967PollConfig(
+                optionalIntValue(
+                    root,
+                    "scim.rfc9967.poll.timeout-ms",
+                    "SCIM_RFC9967_POLL_TIMEOUT_MS",
+                    Rfc9967PollConfig.DEFAULT_TIMEOUT_MS
+                ),
+                optionalIntValue(
+                    root,
+                    "scim.rfc9967.poll.interval-ms",
+                    "SCIM_RFC9967_POLL_INTERVAL_MS",
+                    Rfc9967PollConfig.DEFAULT_INTERVAL_MS
+                )
             )
         )
     }
@@ -99,6 +142,42 @@ final class ValidatorConfiguration {
         } catch (NumberFormatException exception) {
             throw new IllegalStateException("Invalid integer configuration value for ${path}: ${value}", exception)
         }
+    }
+
+    private static boolean optionalBooleanValue(Map<String, Object> root,
+                                                String path,
+                                                String envVarName,
+                                                boolean defaultValue) {
+        if (hasPath(root, path)) {
+            return booleanValue(root, path)
+        }
+        return Boolean.parseBoolean(resolveValue("\${${envVarName}:${defaultValue}}"))
+    }
+
+    private static int optionalIntValue(Map<String, Object> root,
+                                        String path,
+                                        String envVarName,
+                                        int defaultValue) {
+        if (hasPath(root, path)) {
+            return intValue(root, path)
+        }
+        String resolved = resolveValue("\${${envVarName}:${defaultValue}}")
+        try {
+            return Integer.parseInt(resolved)
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Invalid integer configuration value for ${path}: ${resolved}", exception)
+        }
+    }
+
+    private static boolean hasPath(Map<String, Object> root, String path) {
+        Object current = root
+        for (String segment : path.split("\\.")) {
+            if (!(current instanceof Map) || !((Map<?, ?>) current).containsKey(segment)) {
+                return false
+            }
+            current = ((Map<?, ?>) current).get(segment)
+        }
+        return current != null
     }
 
     private static Object requiredValue(Map<String, Object> root, String path) {
@@ -161,6 +240,8 @@ final class ValidatorConfiguration {
         final String apiImage
         final PostgresConfig postgres
         final ApiConfig api
+        final HttpRetryConfig httpRetry
+        final Rfc9967PollConfig rfc9967Poll
 
         Config(String baseUrl,
                String apiUrl,
@@ -168,20 +249,76 @@ final class ValidatorConfiguration {
                String authToken,
                boolean testcontainersEnabled,
                String postgresImage,
-                    String initImage,
+               String initImage,
                String apiImage,
                PostgresConfig postgres,
                ApiConfig api) {
+            this(
+                baseUrl,
+                apiUrl,
+                workspaceId,
+                authToken,
+                testcontainersEnabled,
+                postgresImage,
+                initImage,
+                apiImage,
+                postgres,
+                api,
+                new HttpRetryConfig(HttpRetryConfig.DEFAULT_MAX_RETRIES, HttpRetryConfig.DEFAULT_MAX_WAIT_SECONDS),
+                new Rfc9967PollConfig(Rfc9967PollConfig.DEFAULT_TIMEOUT_MS, Rfc9967PollConfig.DEFAULT_INTERVAL_MS)
+            )
+        }
+
+        Config(String baseUrl,
+               String apiUrl,
+               String workspaceId,
+               String authToken,
+               boolean testcontainersEnabled,
+               String postgresImage,
+               String initImage,
+               String apiImage,
+               PostgresConfig postgres,
+               ApiConfig api,
+               HttpRetryConfig httpRetry,
+               Rfc9967PollConfig rfc9967Poll) {
             this.baseUrl = baseUrl
             this.apiUrl = apiUrl
             this.workspaceId = workspaceId
             this.authToken = authToken
             this.testcontainersEnabled = testcontainersEnabled
             this.postgresImage = postgresImage
-                this.initImage = initImage
+            this.initImage = initImage
             this.apiImage = apiImage
             this.postgres = postgres
             this.api = api
+            this.httpRetry = httpRetry
+            this.rfc9967Poll = rfc9967Poll
+        }
+    }
+
+    static final class HttpRetryConfig {
+        static final int DEFAULT_MAX_RETRIES = 3
+        static final int DEFAULT_MAX_WAIT_SECONDS = 15
+
+        final int maxRetries
+        final int maxWaitSeconds
+
+        HttpRetryConfig(int maxRetries, int maxWaitSeconds) {
+            this.maxRetries = Math.max(0, maxRetries)
+            this.maxWaitSeconds = Math.max(0, maxWaitSeconds)
+        }
+    }
+
+    static final class Rfc9967PollConfig {
+        static final int DEFAULT_TIMEOUT_MS = 5_000
+        static final int DEFAULT_INTERVAL_MS = 250
+
+        final int timeoutMs
+        final int intervalMs
+
+        Rfc9967PollConfig(int timeoutMs, int intervalMs) {
+            this.timeoutMs = Math.max(1, timeoutMs)
+            this.intervalMs = Math.max(1, intervalMs)
         }
     }
 

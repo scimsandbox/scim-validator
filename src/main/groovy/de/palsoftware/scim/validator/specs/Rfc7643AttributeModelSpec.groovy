@@ -9,14 +9,13 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import io.restassured.response.Response
 import org.opentest4j.TestAbortedException
-import spock.lang.Ignore
 
 /**
  * RFC 7643: SCIM Core Schema
  *
- * One feature per requirement of requirements-rfc7643.yaml (area "Attribute model"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7643.yaml (area "Attribute model").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7643AttributeModelSpec extends ScimBaseSpec {
 

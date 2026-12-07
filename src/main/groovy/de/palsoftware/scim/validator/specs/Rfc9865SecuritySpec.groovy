@@ -3,7 +3,6 @@ package de.palsoftware.scim.validator.specs
 import de.palsoftware.scim.validator.base.ScimBaseSpec
 import de.palsoftware.scim.validator.base.spec.RequiresCapability
 import de.palsoftware.scim.validator.base.spec.SpecRef
-import spock.lang.Ignore
 import org.opentest4j.TestAbortedException
 import io.restassured.response.Response
 import groovy.json.JsonSlurper
@@ -12,9 +11,9 @@ import groovy.json.JsonOutput
 /**
  * RFC 9865: SCIM Cursor-Based Pagination
  *
- * One feature per requirement of requirements-rfc9865.yaml (area "Security considerations"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc9865.yaml (area "Security considerations").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc9865SecuritySpec extends ScimBaseSpec {
 

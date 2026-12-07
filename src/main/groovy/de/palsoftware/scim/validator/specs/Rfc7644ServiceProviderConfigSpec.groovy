@@ -9,9 +9,9 @@ import io.restassured.response.Response
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "ServiceProviderConfig"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "ServiceProviderConfig").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644ServiceProviderConfigSpec extends ScimBaseSpec {
 

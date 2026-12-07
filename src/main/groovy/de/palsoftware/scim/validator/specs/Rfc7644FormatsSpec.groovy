@@ -1,9 +1,9 @@
 package de.palsoftware.scim.validator.specs
 
+import de.palsoftware.scim.validator.base.RateLimitRetryFilter
 import de.palsoftware.scim.validator.base.ScimBaseSpec
 import de.palsoftware.scim.validator.base.spec.RequiresCapability
 import de.palsoftware.scim.validator.base.spec.SpecRef
-import spock.lang.Ignore
 import de.palsoftware.scim.validator.base.ScimExchangeCaptureFilter
 import groovy.json.JsonGenerator
 import groovy.json.JsonOutput
@@ -21,9 +21,9 @@ import java.nio.charset.StandardCharsets
 /**
  * RFC 7644: SCIM Protocol
  *
- * One feature per requirement of requirements-rfc7644.yaml (area "Data formats and notation"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc7644.yaml (area "Data formats and notation").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc7644FormatsSpec extends ScimBaseSpec {
 
@@ -313,10 +313,11 @@ class Rfc7644FormatsSpec extends ScimBaseSpec {
     private RequestSpecification bareRequest() {
         def s = state()
         return RestAssured.given()
-            .config(SCIM_REST_ASSURED_CONFIG)
+            .config(activeRestAssuredConfig())
             .baseUri(s.scimApiUrl)
             .basePath(s.basePath)
             .filter(new ScimExchangeCaptureFilter())
+            .filter(new RateLimitRetryFilter())
             .header("Authorization", "Bearer ${s.authToken}")
     }
 

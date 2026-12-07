@@ -9,9 +9,9 @@ import io.restassured.response.Response
 /**
  * RFC 9865: SCIM Cursor-Based Pagination
  *
- * One feature per requirement of requirements-rfc9865.yaml (area "Cursor-based pagination"). Features start as
- * skeletons: @Ignore'd until the body is written. Do not rename the features or change the
- * @SpecRef ids; spec-sources/check_spec_coverage.py enforces exactly one feature per requirement.
+ * One feature per requirement of requirements-rfc9865.yaml (area "Cursor-based pagination").
+ * Do not rename the features or change the @SpecRef ids; spec-sources/check_spec_coverage.py
+ * enforces exactly one feature per requirement.
  */
 class Rfc9865CursorPaginationSpec extends ScimBaseSpec {
 
