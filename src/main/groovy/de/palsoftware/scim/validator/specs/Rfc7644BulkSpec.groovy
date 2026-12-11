@@ -94,7 +94,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String current = cur.jsonPath().getString("meta.version") ?: cur.header("ETag")
         assert current : "server supports ETags but the user has neither meta.version nor an ETag header"
         List ops = [
-            [method: "PUT", path: "/Users/${uid}", version: stale, data: userData(un, [title: "stale-put"])],
+            [method: "PUT", path: "/Users/${uid}", version: stale, data: userPutData(cr, un, [title: "stale-put"])],
             [method: "DELETE", path: "/Users/${uid}", version: stale]
         ]
         if (isPatchSupported()) {
@@ -111,7 +111,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         assert after.statusCode() == 200 : "RFC 7644 3.7: a DELETE with a stale version must not delete the resource (GET ${after.statusCode()})"
         assert after.jsonPath().getString("title") == "orig" : "RFC 7644 3.7: operations with a stale version must not modify the resource, title is '${after.jsonPath().getString('title')}'"
         Response ok = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
-            [method: "PUT", path: "/Users/${uid}", version: current, data: userData(un, [title: "fresh-put"])]]])
+            [method: "PUT", path: "/Users/${uid}", version: current, data: userPutData(cr, un, [title: "fresh-put"])]]])
         assert ok.statusCode() == 200
         assert (ok.jsonPath().getList("Operations")[0].status as String) == "200" : "RFC 7644 3.7: PUT with the current version must succeed but was ${ok.body().asString().take(300)}"
         assert scimRequestQuiet().get("/Users/${uid}").jsonPath().getString("title") == "fresh-put"
@@ -189,7 +189,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String ghost = UUID.randomUUID().toString()
         List ops = [
             postOp("loc1", "w12loc_new_${sfx}"),
-            [method: "PUT", path: "/Users/${putId}", data: userData("w12loc_put_${sfx}", [title: "t"])],
+            [method: "PUT", path: "/Users/${putId}", data: userPutData(putUser, "w12loc_put_${sfx}", [title: "t"])],
             [method: "DELETE", path: "/Users/${delId}"],
             [method: "PUT", path: "/Users/${ghost}", data: userData("w12loc_ghost_${sfx}")],
             postOp("loc2", "w12loc_new_${sfx}")
@@ -431,9 +431,9 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String yId = yr.jsonPath().getString("id")
         String groupName = "w12ord_g_${sfx}"
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
-            [method: "PUT", path: "/Users/${xId}", data: userData("w12ord_x_${sfx}", [title: "first"])],
-            [method: "PUT", path: "/Users/${xId}", data: userData("w12ord_x_${sfx}", [title: "second"])],
-            [method: "PUT", path: "/Users/${yId}", data: userData("w12ord_y_${sfx}", [title: "before-delete"])],
+            [method: "PUT", path: "/Users/${xId}", data: userPutData(xr, "w12ord_x_${sfx}", [title: "first"])],
+            [method: "PUT", path: "/Users/${xId}", data: userPutData(xr, "w12ord_x_${sfx}", [title: "second"])],
+            [method: "PUT", path: "/Users/${yId}", data: userPutData(yr, "w12ord_y_${sfx}", [title: "before-delete"])],
             [method: "DELETE", path: "/Users/${yId}"],
             postOp("ordU", "w12ord_n_${sfx}"),
             [method: "POST", path: "/Groups", bulkId: "ordG", data: groupData(groupName, [members: [[value: "bulkId:ordU", type: "User"]]])]]])
@@ -537,7 +537,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String delId = delU.jsonPath().getString("id")
         List ops = [
             postOp("all1", "w12all_new_${sfx}"),
-            [method: "PUT", path: "/Users/${putId}", data: userData("w12all_put_${sfx}", [title: "t"])],
+            [method: "PUT", path: "/Users/${putId}", data: userPutData(putU, "w12all_put_${sfx}", [title: "t"])],
             [method: "DELETE", path: "/Users/${UUID.randomUUID()}"],
             postOp("all2", "w12all_dup_${sfx}"),
             [method: "DELETE", path: "/Users/${delId}"]
@@ -622,8 +622,8 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         if (s1.statusCode() == 201) createdUserIds << s1.jsonPath().getString("id")
         single << (s1.statusCode() as String)
         ops << postOp("cd1", "w12code_newB_${sfx}")
-        single << (scimRequestQuiet().body(JsonOutput.toJson(userData("w12code_putS_${sfx}", [title: "t"]))).put("/Users/${putSid}").statusCode() as String)
-        ops << [method: "PUT", path: "/Users/${putBid}", data: userData("w12code_putB_${sfx}", [title: "t"])]
+        single << (scimRequestQuiet().body(JsonOutput.toJson(userPutData(putS, "w12code_putS_${sfx}", [title: "t"]))).put("/Users/${putSid}").statusCode() as String)
+        ops << [method: "PUT", path: "/Users/${putBid}", data: userPutData(putB, "w12code_putB_${sfx}", [title: "t"])]
         single << (scimRequestQuiet().delete("/Users/${delSid}").statusCode() as String)
         ops << [method: "DELETE", path: "/Users/${delBid}"]
         single << (scimRequestQuiet().delete("/Users/${UUID.randomUUID()}").statusCode() as String)
@@ -760,6 +760,12 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
         if (more != null) overrides.putAll(more)
         return buildUserPayload(overrides)
+    }
+
+    private Map userPutData(Object existingOrId, String userName, Map more = [:]) {
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
+        if (more != null) overrides.putAll(more)
+        return buildUserPutPayload(existingOrId, overrides)
     }
 
     private Map groupData(String displayName, Map more = [:]) {

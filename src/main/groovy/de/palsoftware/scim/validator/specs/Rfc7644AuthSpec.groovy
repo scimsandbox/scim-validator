@@ -92,7 +92,7 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
         Response created = createUser(userName: userName)
         assert created.statusCode() == 201 : "RFC 7644 2: authenticated client must be authorized to create, status ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
-        String updatePayload = JsonOutput.toJson(buildUserPayload(userName: userName, displayName: "Unauthorized Update"))
+        String updatePayload = JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "Unauthorized Update"]))
 
         when: "the authenticated client retrieves the User, while unauthenticated and wrongly authenticated clients attempt retrieve, update, and delete"
         Response read = scimRequest().get("/Users/${id}")

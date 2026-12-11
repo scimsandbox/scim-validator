@@ -45,7 +45,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
         when: "POST, PUT, PATCH and DELETE are sent with Prefer: respond-async"
         Map<String, Response> responses = [
             POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
-            PUT   : asyncRequest("PUT", "/Users/${target.id}", buildUserPayload(userName: target.userName, displayName: "w9967 async put")),
+            PUT   : asyncRequest("PUT", "/Users/${target.id}", buildUserPutPayload(target.id, [userName: target.userName, displayName: "w9967 async put"])),
             PATCH : asyncRequest("PATCH", "/Users/${patchTarget.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 async"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${deleteTarget.id}")
         ]
@@ -141,7 +141,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
         when: "async requests are sent"
         Map<String, Response> responses = [
             POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
-            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPayload(userName: put.userName, displayName: "w9967 b")),
+            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPutPayload(put.id, [userName: put.userName, displayName: "w9967 b"])),
             PATCH : asyncRequest("PATCH", "/Users/${patch.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 b"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${del.id}")
         ]
@@ -405,7 +405,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
         when: "async requests are sent"
         Map<String, Response> responses = [
             POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
-            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPayload(userName: put.userName, displayName: "w9967 c")),
+            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPutPayload(put.id, [userName: put.userName, displayName: "w9967 c"])),
             PATCH : asyncRequest("PATCH", "/Users/${patch.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 c"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${del.id}")
         ]

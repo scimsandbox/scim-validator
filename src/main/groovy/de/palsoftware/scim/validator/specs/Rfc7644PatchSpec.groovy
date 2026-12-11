@@ -743,13 +743,16 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
             throw new TestAbortedException("User.name declares no optional writable sub-attribute to remove")
         }
         String removableSub = optionalSubs[0]
-        String preservedSub = removableSub == "familyName" ? "givenName" : "familyName"
-        Map<String, Object> initialName = new LinkedHashMap<>([
-            givenName : "GivenStays",
-            familyName: "FamilyStays"
-        ])
+        List<String> writableSubs = findWritableUserSubAttributes("name",
+            ["familyName", "givenName", "middleName", "formatted", "honorificPrefix", "honorificSuffix"])
+        String preservedSub = writableSubs.find { !it.equalsIgnoreCase(removableSub) }
+        Map<String, Object> initialName = new LinkedHashMap<>()
         initialName[removableSub] = "SubGone"
-        String preservedValue = initialName[preservedSub] as String
+        String preservedValue = null
+        if (preservedSub != null) {
+            preservedValue = "SubStays"
+            initialName[preservedSub] = preservedValue
+        }
         String id = newUser(name: initialName)
 
         when:
@@ -759,7 +762,9 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
         then:
         assertPatchOk(r1, "removing the sub-attribute name.${removableSub}")
         assert unassigned(mid.name?.get(removableSub)) : "RFC 7644 3.5.2.2: removed sub-attribute name.${removableSub} must be unassigned"
-        assert mid.name?.get(preservedSub) == preservedValue
+        if (preservedSub != null) {
+            assert mid.name?.get(preservedSub) == preservedValue
+        }
     }
 
     // RFC 7644 section 3.5.2.2 (Remove Operation), MUST, lines 2163-2165

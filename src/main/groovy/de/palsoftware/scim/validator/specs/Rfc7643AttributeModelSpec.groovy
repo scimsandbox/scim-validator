@@ -906,7 +906,7 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
             assert r.statusCode() == 201 : "RFC 7643 2.5: POST must return 201 but was ${r.statusCode()}"
         }
         String seededId = seeded.jsonPath().getString("id")
-        Response replaced = scimRequest().body(JsonOutput.toJson(buildUserPayload([userName: "${prefix}_put".toString()] + nullOverrides)))
+        Response replaced = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(seeded, [userName: "${prefix}_put".toString()] + nullOverrides)))
             .put("/Users/${seededId}")
         assert replaced.statusCode() == 200 : "RFC 7643 2.5: PUT assigning null/empty must return 200 but was ${replaced.statusCode()}: ${replaced.body().asString()}"
 
@@ -939,15 +939,20 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         assert created.statusCode() == 201
         Map stored = fetchJson("/Users/${created.jsonPath().getString('id')}")
         List<Map> userAttrs = (List<Map>) serverSchemas().find { it.id == USER_SCHEMA }.attributes
+        int inspectedUnassigned = 0
         List<String> offenders = []
         def pass19 = userAttrs.each { Map attr ->
             String attrName = attr.name?.toString()
             boolean wasAssigned = attrName != null && assignedKeys.contains(attrName.toLowerCase(Locale.ROOT))
-            if (!wasAssigned && !(attrName in ["id", "userName", "meta", "schemas", "active"]) && stored.containsKey(attrName)) {
-                if (!isUnassigned(stored[attrName])) {
+            if (!wasAssigned && attrName != null && !(attrName in ["id", "userName", "meta", "schemas", "active"])) {
+                inspectedUnassigned++
+                if (stored.containsKey(attrName) && !isUnassigned(stored[attrName])) {
                     offenders.add("${attrName}=${stored[attrName]}".toString())
                 }
             }
+        }
+        if (inspectedUnassigned == 0) {
+            throw new TestAbortedException("All User schema attributes were assigned on create; no unassigned attribute to verify")
         }
         assert offenders.isEmpty() :
             "RFC 7643 2.5: attributes never assigned may be omitted but if returned must be null or empty, yet got: ${offenders}"

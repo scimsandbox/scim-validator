@@ -8,6 +8,7 @@ import de.palsoftware.scim.validator.specs.Rfc7643ResourceTypeSpec
 import de.palsoftware.scim.validator.specs.Rfc7643SchemaDefinitionSpec
 import de.palsoftware.scim.validator.specs.Rfc7643UserGroupSchemasSpec
 import de.palsoftware.scim.validator.specs.Rfc7643UserSchemaImplicitSpec
+import de.palsoftware.scim.validator.specs.Rfc7644FilteringSpec
 import de.palsoftware.scim.validator.specs.Rfc7644FormatsSpec
 import de.palsoftware.scim.validator.specs.Rfc7644LifecycleImplicitSpec
 import de.palsoftware.scim.validator.specs.Rfc7644PatchSpec
@@ -42,6 +43,8 @@ class ScimSchemaSupportSpec extends Specification {
     private static final String GROUP_SCHEMA = ScimBaseSpec.GROUP_SCHEMA
     private static final String ENTERPRISE_SCHEMA = ScimBaseSpec.ENTERPRISE_USER_SCHEMA
     private static final String REQ_EXT_SCHEMA = "urn:example:scim:ext:strict:2.0:User"
+    private static final String LAZY_EXT_SCHEMA = "urn:example:scim:ext:lazy:2.0:User"
+    private static final String MISSING_EXT_SCHEMA = "urn:example:scim:ext:missing:2.0:User"
     private static final String LIST_SCHEMA = ScimBaseSpec.LIST_RESPONSE_SCHEMA
     private static final String ERROR_SCHEMA = ScimBaseSpec.ERROR_SCHEMA
 
@@ -52,7 +55,17 @@ class ScimSchemaSupportSpec extends Specification {
     private final AtomicBoolean requireCustomExtension = new AtomicBoolean(false)
     private final AtomicBoolean listDiscoveryEndpointsReturn404 = new AtomicBoolean(false)
     private final AtomicBoolean omitRequiredExtFromSchemaList = new AtomicBoolean(false)
+    private final AtomicBoolean omitUserFromResourceTypesList = new AtomicBoolean(false)
+    private final AtomicBoolean omitEnterpriseFromSchemaList = new AtomicBoolean(false)
+    private final AtomicBoolean requireEnterpriseCostCenter = new AtomicBoolean(false)
+    private final AtomicBoolean requireImmutableTenantId = new AtomicBoolean(false)
+    private final AtomicBoolean defaultActiveTrue = new AtomicBoolean(false)
+    private final AtomicBoolean uppercaseDiscoveryKeys = new AtomicBoolean(false)
     private final AtomicInteger singleExtSchemaFetchCount = new AtomicInteger(0)
+    private final AtomicInteger singleUserRtFetchCount = new AtomicInteger(0)
+    private final AtomicInteger singleEnterpriseSchemaFetchCount = new AtomicInteger(0)
+    private final AtomicInteger lazyExtSchemaFetchCount = new AtomicInteger(0)
+    private final AtomicInteger missingExtSchemaFetchCount = new AtomicInteger(0)
     private final AtomicInteger versionCounter = new AtomicInteger(1)
 
     def setup() {
@@ -70,7 +83,17 @@ class ScimSchemaSupportSpec extends Specification {
         users.clear()
         groups.clear()
         omitRequiredExtFromSchemaList.set(false)
+        omitUserFromResourceTypesList.set(false)
+        omitEnterpriseFromSchemaList.set(false)
+        requireEnterpriseCostCenter.set(false)
+        requireImmutableTenantId.set(false)
+        defaultActiveTrue.set(false)
+        uppercaseDiscoveryKeys.set(false)
         singleExtSchemaFetchCount.set(0)
+        singleUserRtFetchCount.set(0)
+        singleEnterpriseSchemaFetchCount.set(0)
+        lazyExtSchemaFetchCount.set(0)
+        missingExtSchemaFetchCount.set(0)
     }
 
     def "ScimSchemaSupport synthesizes required complex sub-attributes, preserves caller overrides, and never mutates input maps"() {
@@ -148,9 +171,9 @@ class ScimSchemaSupportSpec extends Specification {
         ScimSchemaSupport.applyRequiredSchemaAttributes(byValue, "User", USER_SCHEMA, entSchemas, [:], "aaa11111", faker, "https://scim.example.test/v2")
         ScimSchemaSupport.applyRequiredSchemaAttributes(byRef, "User", USER_SCHEMA, entSchemas, [:], "bbb22222", faker, "https://scim.example.test/v2")
 
-        then: "coupled value/\$ref counterparts are never synthesized with unrelated ids"
-        byValue[ENTERPRISE_SCHEMA].manager == [value: "mgr-123"]
-        byRef[ENTERPRISE_SCHEMA].manager == ['$ref': "https://scim.example.test/v2/Users/mgr-123"]
+        then: "coupled value/\$ref counterparts are both present and refer to the exact same resource id"
+        byValue[ENTERPRISE_SCHEMA].manager == [value: "mgr-123", '$ref': "https://scim.example.test/v2/Users/mgr-123"]
+        byRef[ENTERPRISE_SCHEMA].manager == ['$ref': "https://scim.example.test/v2/Users/mgr-123", value: "mgr-123"]
         byValue.name.givenName && byValue.name.familyName
     }
 
@@ -367,7 +390,7 @@ class ScimSchemaSupportSpec extends Specification {
         ScimSchemaSupport.synthesizeAttributeValue(null, null, "User", "x", faker) == null
     }
 
-    def "ScimSchemaSupport never synthesizes an inconsistent value/\$ref pair when a required complex attribute is absent"() {
+    def "ScimSchemaSupport synthesizes consistent value/\$ref pairs when both are required across all orderings and partial inputs"() {
         given:
         Faker faker = new Faker()
         Map<String, Map<String, Object>> valueFirstSchemas = [
@@ -395,20 +418,69 @@ class ScimSchemaSupportSpec extends Specification {
             ]
         ]
 
-        when: "manager is initially absent and both value and \$ref are declared required"
+        when: "manager is initially absent and both value and \$ref are declared required (in either order)"
         Map<String, Object> valueFirstPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "u1@example.com"])
         Map<String, Object> refFirstPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "u2@example.com"])
         ScimSchemaSupport.applyRequiredSchemaAttributes(valueFirstPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s1111111", faker, "https://scim.example.test/v2")
         ScimSchemaSupport.applyRequiredSchemaAttributes(refFirstPayload, "User", USER_SCHEMA, refFirstSchemas, [:], "s2222222", faker, "https://scim.example.test/v2")
 
-        then: "only one of value or \$ref is synthesized, never an inconsistent pair"
+        then: "both value and \$ref are synthesized and refer to the exact same resource id"
         valueFirstPayload.manager instanceof Map
-        valueFirstPayload.manager.containsKey("value")
-        !valueFirstPayload.manager.containsKey('$ref')
+        valueFirstPayload.manager.value instanceof String && !((String) valueFirstPayload.manager.value).isBlank()
+        valueFirstPayload.manager['$ref'] == "https://scim.example.test/v2/Users/${valueFirstPayload.manager.value}"
 
         refFirstPayload.manager instanceof Map
-        refFirstPayload.manager.containsKey('$ref')
-        !refFirstPayload.manager.containsKey("value")
+        refFirstPayload.manager.value instanceof String && !((String) refFirstPayload.manager.value).isBlank()
+        refFirstPayload.manager['$ref'] == "https://scim.example.test/v2/Users/${refFirstPayload.manager.value}"
+
+        when: "caller provides bulkId value-only or \$ref-only with query/fragment or URN"
+        Map<String, Object> bulkValPayload = new LinkedHashMap<>([
+            schemas : [USER_SCHEMA],
+            userName: "u3@example.com",
+            manager : [value: "bulkId:mgr"]
+        ])
+        Map<String, Object> refWithQueryPayload = new LinkedHashMap<>([
+            schemas : [USER_SCHEMA],
+            userName: "u4@example.com",
+            manager : ['$ref': "https://scim.example.test/v2/Users/mgr-456/?foo=1#bar"]
+        ])
+        Map<String, Object> urnRefPayload = new LinkedHashMap<>([
+            schemas : [USER_SCHEMA],
+            userName: "u5@example.com",
+            manager : ['$ref': "urn:example:scim:ref:urn-id-7"]
+        ])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(bulkValPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s3333333", faker, "https://scim.example.test/v2")
+        ScimSchemaSupport.applyRequiredSchemaAttributes(refWithQueryPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s4444444", faker, "https://scim.example.test/v2")
+        ScimSchemaSupport.applyRequiredSchemaAttributes(urnRefPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s5555555", faker, "https://scim.example.test/v2")
+
+        then: "the missing counterpart is derived consistently from the caller-supplied value or \$ref"
+        bulkValPayload.manager == [value: "bulkId:mgr", '$ref': "https://scim.example.test/v2/Users/bulkId:mgr"]
+        refWithQueryPayload.manager == ['$ref': "https://scim.example.test/v2/Users/mgr-456/?foo=1#bar", value: "mgr-456"]
+        urnRefPayload.manager == ['$ref': "urn:example:scim:ref:urn-id-7", value: "urn-id-7"]
+
+        when: "complex object has referenceTypes=['User','Group'] and explicit type='Group'"
+        Map<String, Map<String, Object>> memberSchemas = [
+            (GROUP_SCHEMA): [
+                id        : GROUP_SCHEMA,
+                attributes: [
+                    [name: "displayName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                    [name: "members", type: "complex", multiValued: true, required: false, mutability: "readWrite", subAttributes: [
+                        [name: "type", type: "string", multiValued: false, required: false, mutability: "immutable"],
+                        [name: "value", type: "string", multiValued: false, required: true, mutability: "immutable"],
+                        [name: '$ref', type: "reference", multiValued: false, required: true, referenceTypes: ["User", "Group"], mutability: "immutable"]
+                    ]]
+                ]
+            ]
+        ]
+        Map<String, Object> groupPayload = new LinkedHashMap<>([
+            schemas    : [GROUP_SCHEMA],
+            displayName: "Nested Group",
+            members    : [[type: "Group", value: "grp-99"]]
+        ])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(groupPayload, "Group", GROUP_SCHEMA, memberSchemas, [:], "s6666666", faker, "https://scim.example.test/v2")
+
+        then: "\$ref honors the type hint and resolves to /Groups/{id}"
+        groupPayload.members == [[type: "Group", value: "grp-99", '$ref': "https://scim.example.test/v2/Groups/grp-99"]]
     }
 
     def "ScimSchemaSupport preserves explicit empty or non-list schemas and defaults only when schemas key is absent"() {
@@ -542,6 +614,164 @@ class ScimSchemaSupportSpec extends Specification {
         directReadOnlyComplex == null
     }
 
+    def "ScimSchemaSupport preserves immutable top-level, complex sub-attribute, and extension values on PUT without mutating existing resource"() {
+        given:
+        Map<String, Object> userSchema = [
+            id        : USER_SCHEMA,
+            attributes: [
+                [name: "userName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                [name: "tenantId", type: "string", multiValued: false, required: true, mutability: " immutable "],
+                [name: "badge", type: "complex", multiValued: false, required: true, mutability: "readWrite", subAttributes: [
+                    [name: "code", type: "string", multiValued: false, required: true, mutability: "immutable"],
+                    [name: "label", type: "string", multiValued: false, required: true, mutability: "readWrite"]
+                ]]
+            ]
+        ]
+        Map<String, Object> extSchema = [
+            id        : REQ_EXT_SCHEMA,
+            attributes: [
+                [name: "extImmutable", type: "string", multiValued: false, required: true, mutability: "immutable"],
+                [name: "extMutable", type: "string", multiValued: false, required: true, mutability: "readWrite"]
+            ]
+        ]
+        Map<String, Map<String, Object>> schemas = [
+            (USER_SCHEMA)   : userSchema,
+            (REQ_EXT_SCHEMA): extSchema
+        ]
+        Map<String, Map<String, Object>> resourceTypes = [
+            User: [
+                name            : "User",
+                endpoint        : "/Users",
+                schema          : USER_SCHEMA,
+                schemaExtensions: [[schema: REQ_EXT_SCHEMA, required: true]]
+            ]
+        ]
+        Map<String, Object> existing = [
+            schemas         : [USER_SCHEMA, REQ_EXT_SCHEMA],
+            id              : "u-1",
+            userName        : "alice@example.com",
+            tenantId        : "tenant-fixed-1",
+            badge           : [code: "BADGE-99", label: "OldLabel"],
+            (REQ_EXT_SCHEMA): [extImmutable: "EXT-FIXED", extMutable: "OldExt"]
+        ]
+
+        expect: "hasWritableImmutableAttributes detects immutable attributes accurately and ignores readOnly containers"
+        ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, schemas, resourceTypes)
+        ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [(USER_SCHEMA): buildStrictUserSchema(), (REQ_EXT_SCHEMA): extSchema], resourceTypes)
+        !ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [(USER_SCHEMA): buildStrictUserSchema()], [:])
+        !ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [
+            (USER_SCHEMA): [
+                id        : USER_SCHEMA,
+                attributes: [
+                    [name: "readOnlyComplex", type: "complex", multiValued: false, required: false, mutability: "readOnly", subAttributes: [
+                        [name: "immSub", type: "string", multiValued: false, required: false, mutability: "immutable"]
+                    ]]
+                ]
+            ]
+        ], [:])
+
+        when: "building a PUT payload that updates mutable fields without specifying immutable fields"
+        Map<String, Object> overrides = [userName: "alice@example.com", badge: [label: "NewLabel"]]
+        Map<String, Object> putPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "alice@example.com", badge: [label: "NewLabel"]])
+        ScimSchemaSupport.preserveImmutableValues(putPayload, existing, "User", USER_SCHEMA, schemas, resourceTypes, overrides)
+        ScimSchemaSupport.applyRequiredSchemaAttributes(putPayload, "User", USER_SCHEMA, schemas, resourceTypes, "s9999999", new Faker())
+
+        then: "all immutable values are preserved, mutable required fields are filled, and existing resource is not mutated"
+        putPayload.tenantId == "tenant-fixed-1"
+        putPayload.badge == [label: "NewLabel", code: "BADGE-99"]
+        putPayload[REQ_EXT_SCHEMA].extImmutable == "EXT-FIXED"
+        putPayload[REQ_EXT_SCHEMA].extMutable
+        (putPayload.schemas as List).contains(REQ_EXT_SCHEMA)
+        existing.badge == [code: "BADGE-99", label: "OldLabel"]
+        overrides.badge == [label: "NewLabel"]
+
+        when: "caller explicitly overrides an immutable attribute (e.g. negative mutability test)"
+        Map<String, Object> negativeOverrides = [userName: "alice@example.com", tenantId: "tenant-changed", badge: [code: "BADGE-NEW"]]
+        Map<String, Object> negativePut = new LinkedHashMap<>([schemas: [USER_SCHEMA]] + negativeOverrides)
+        ScimSchemaSupport.preserveImmutableValues(negativePut, existing, "User", USER_SCHEMA, schemas, resourceTypes, negativeOverrides)
+
+        then: "explicit caller overrides on immutable attributes are respected and never clobbered"
+        negativePut.tenantId == "tenant-changed"
+        negativePut.badge.code == "BADGE-NEW"
+        negativePut[REQ_EXT_SCHEMA].extImmutable == "EXT-FIXED"
+
+        when: "targetPayload omits schemas key entirely while preserving an immutable extension attribute"
+        Map<String, Object> noSchemasPut = new LinkedHashMap<>([userName: "alice@example.com"])
+        ScimSchemaSupport.preserveImmutableValues(noSchemasPut, existing, "User", USER_SCHEMA, schemas, resourceTypes, [:])
+
+        then: "schemas is initialized with coreSchemaUrn and the extension URN"
+        noSchemasPut.schemas == [USER_SCHEMA, REQ_EXT_SCHEMA]
+        noSchemasPut[REQ_EXT_SCHEMA].extImmutable == "EXT-FIXED"
+    }
+
+    def "ScimSchemaSupport handles case-insensitive discovery keys, findWritableSubAttributes, and monotonic unique numeric generation"() {
+        given:
+        Map<String, Map<String, Object>> ciResourceTypes = [
+            User: [
+                Name            : "User",
+                Endpoint        : "/Users",
+                SchemaExtensions: [
+                    [Schema: REQ_EXT_SCHEMA, Required: true],
+                    [Schema: ENTERPRISE_SCHEMA, Required: false]
+                ]
+            ]
+        ]
+        Map<String, Map<String, Object>> ciSchemas = [
+            (USER_SCHEMA)   : [
+                ID        : USER_SCHEMA,
+                Attributes: [
+                    [Name: "userName", Type: "string", MultiValued: false, Required: true, Mutability: "readWrite"],
+                    [Name: "name", Type: "complex", MultiValued: false, Required: true, Mutability: "readWrite", SubAttributes: [
+                        [Name: "givenName", Type: "string", MultiValued: false, Required: true, Mutability: "immutable", Returned: "default"],
+                        [Name: "familyName", Type: "string", MultiValued: false, Required: false, Mutability: "readWrite", Returned: "default"],
+                        [Name: "secretSub", Type: "string", MultiValued: false, Required: false, Mutability: "writeOnly", Returned: "never"],
+                        [Name: "requestOnlySub", Type: "string", MultiValued: false, Required: false, Mutability: "readWrite", Returned: "request"],
+                        [Name: "readOnlySub", Type: "string", MultiValued: false, Required: false, Mutability: "readOnly", Returned: "default"],
+                        [Name: "flagSub", Type: "boolean", MultiValued: false, Required: false, Mutability: "readWrite", Returned: "default"],
+                        [Name: "multiSub", Type: "string", MultiValued: true, Required: false, Mutability: "readWrite", Returned: "default"]
+                    ]],
+                    [Name: "title", Type: "string", MultiValued: false, Required: false, Mutability: "readWrite"]
+                ]
+            ],
+            (REQ_EXT_SCHEMA): [
+                ID        : REQ_EXT_SCHEMA,
+                Attributes: [
+                    [Name: "orgCode", Type: "string", MultiValued: false, Required: true, Mutability: "readWrite"]
+                ]
+            ]
+        ]
+
+        expect: "case-insensitive keys work across all helper queries"
+        ScimSchemaSupport.requiredSchemaExtensions(ciResourceTypes, "User") == [REQ_EXT_SCHEMA]
+        ScimSchemaSupport.allSchemaExtensions(ciResourceTypes, "User") == [REQ_EXT_SCHEMA, ENTERPRISE_SCHEMA]
+        ScimSchemaSupport.isAttributeRequired(ciSchemas, USER_SCHEMA, "name", "givenName")
+        ScimSchemaSupport.findOptionalWritableAttributes(ciSchemas, USER_SCHEMA, ["userName", "title"]) == ["title"]
+        ScimSchemaSupport.findWritableSubAttributes(ciSchemas, USER_SCHEMA, "name",
+            ["givenName", "familyName", "secretSub", "requestOnlySub", "readOnlySub", "flagSub", "multiSub"]) == ["givenName", "familyName"]
+
+        when: "applying required schema attributes using uppercase/mixed-case schema definitions"
+        Map<String, Object> payload = new LinkedHashMap<>([userName: "ci@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(payload, "User", USER_SCHEMA, ciSchemas, ciResourceTypes, "ci123456", new Faker())
+
+        then: "required core and extension attributes are synthesized"
+        payload.name?.givenName
+        (payload.schemas as List).contains(REQ_EXT_SCHEMA)
+        payload[REQ_EXT_SCHEMA]?.orgCode
+
+        when: "synthesizing 60 consecutive unique integer and 60 unique decimal values with identical suffix"
+        Map uniqueIntAttr = [name: "empNum", type: "integer", multiValued: false, required: true, uniqueness: "server"]
+        Map uniqueDecAttr = [name: "score", type: "decimal", multiValued: false, required: true, uniqueness: "global"]
+        Faker faker = new Faker()
+        List<Integer> ints = (1..60).collect { ScimSchemaSupport.synthesizeAttributeValue(uniqueIntAttr, null, "User", "same-sfx", faker) as Integer }
+        List<Double> decs = (1..60).collect { ScimSchemaSupport.synthesizeAttributeValue(uniqueDecAttr, null, "User", "same-sfx", faker) as Double }
+
+        then: "all generated numeric values are positive and strictly distinct (no small-pool collisions)"
+        ints.every { it > 0 }
+        (ints as Set).size() == 60
+        decs.every { it > 0.0d }
+        (decs as Set).size() == 60
+    }
+
     def "compliance specs pass against a strict SCIM server requiring User.name, name.givenName, and name.familyName"() {
         given:
         requireCustomExtension.set(false)
@@ -644,6 +874,118 @@ class ScimSchemaSupportSpec extends Specification {
         singleExtSchemaFetchCount.get() >= 1
     }
 
+    def "PUT compliance specs preserve required immutable top-level attributes against a server rejecting immutable changes with 400 mutability"() {
+        given:
+        requireImmutableTenantId.set(true)
+        defaultActiveTrue.set(true)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7644VersioningSpec, "RFC7644-3.14-9216ff: When supported, SCIM ETags MUST be specified as an HTTP header"],
+            [Rfc7644VersioningSpec, "RFC7644-3.14-03e418: With the returned ETag, clients MAY choose to retrieve the resource only if the resource has been modified."],
+            [Rfc7644VersioningSpec, "RFC7644-3.14-8a6c49: If the service provider supports versioning of resources, the client MAY supply an If-Match header..."],
+            [Rfc7643CommonAttributesSpec, "RFC7643-3.1-969b6d: id: Each representation of the resource MUST include a non-empty 'id' value."],
+            [Rfc7643CommonAttributesSpec, "RFC7643-3.1-73e95d: id: It MUST be a stable, non-reassignable identifier that does not change when the same resource is..."],
+            [Rfc7643CommonAttributesSpec, "RFC7643-3.1-4f6ee9: externalId: This attribute is OPTIONAL."],
+            [Rfc7643CommonAttributesSpec, "RFC7643-3.1-96b4db: meta: This attribute SHALL be ignored when provided by clients."],
+            [Rfc7644FilteringSpec, "RFC7644-3.4.2.2-a1f250: When applying a comparison (e.g., 'eq') or presence filter (e.g., 'pr') to a defaulted attribute, the..."],
+            [Rfc7644VersioningImplicitSpec, "RFC7644-3.12-imp-333067: DELETE with stale If-Match returns 412 Precondition Failed without deleting, and DELETE with current If-Match succeeds with 204"],
+            [Rfc7644LifecycleImplicitSpec, "RFC7644-3.12-imp-003be8: PUT omitting a required attribute (User.userName or Group.displayName) is rejected with 400 and preserves stored state"],
+            [Rfc7644FormatsSpec, "RFC7644-3.9-c96999: Clients MAY request a partial resource representation on any operation that returns a resource within the..."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 11
+        summary.testsFailedCount == 0
+        summary.testsAbortedCount == 0
+    }
+
+    def "paginated /ResourceTypes omitting User falls back to /ResourceTypes/User and discovers required extensions"() {
+        given:
+        requireCustomExtension.set(true)
+        omitUserFromResourceTypesList.set(true)
+        singleUserRtFetchCount.set(0)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7644ResourcesSpec, "RFC7644-3.3-972658: Attributes whose mutability is 'readWrite' (see Section 2.2 of [RFC7643]) and that are omitted from the..."],
+            [Rfc7644ResourcesSpec, "RFC7644-3.5-8de339: Implementers MUST support HTTP PUT as specified in Section 4.3 of [RFC7231]."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 2
+        summary.testsFailedCount == 0
+        summary.testsAbortedCount == 0
+        singleUserRtFetchCount.get() >= 1
+    }
+
+    def "partial /Schemas omitting optional Enterprise extension triggers fallback fetch and populates required extension attributes"() {
+        given:
+        omitEnterpriseFromSchemaList.set(true)
+        requireEnterpriseCostCenter.set(true)
+        singleEnterpriseSchemaFetchCount.set(0)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7643CommonAttributesSpec, "RFC7643-3.3-c5f01e: Each value in the 'schemas' attribute indicates additive schema that MAY exist in a SCIM resource..."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 1
+        summary.testsFailedCount == 0
+        summary.testsAbortedCount == 0
+        singleEnterpriseSchemaFetchCount.get() >= 1
+    }
+
+    def "case-insensitive /ResourceTypes and /Schemas discovery keys are parsed accurately"() {
+        given:
+        requireCustomExtension.set(true)
+        uppercaseDiscoveryKeys.set(true)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7644ResourcesSpec, "RFC7644-3.3-972658: Attributes whose mutability is 'readWrite' (see Section 2.2 of [RFC7643]) and that are omitted from the..."],
+            [Rfc7644ResourcesSpec, "RFC7644-3.5-8de339: Implementers MUST support HTTP PUT as specified in Section 4.3 of [RFC7231]."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 2
+        summary.testsFailedCount == 0
+        summary.testsAbortedCount == 0
+    }
+
+    def "lazy ensureSchemasLoadedForPayload fetches unlisted schema once and deduplicates 404 schema fetches via attemptedSchemaIds"() {
+        given:
+        ValidatorConfiguration.useRunOverrides(baseUrl, "mock-token")
+        ScimBaseSpec.resetRunState()
+        ScimRunContext.beginRun("lazy-schema-run-${UUID.randomUUID()}")
+        LazySchemaProbe.lazyCount = lazyExtSchemaFetchCount
+        LazySchemaProbe.missingCount = missingExtSchemaFetchCount
+
+        when:
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+            .selectors(DiscoverySelectors.selectClass(LazySchemaProbe))
+            .build()
+        SummaryGeneratingListener listener = new SummaryGeneratingListener()
+        LauncherFactory.create().execute(request, listener)
+        TestExecutionSummary summary = listener.summary
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 1
+        summary.testsFailedCount == 0
+        lazyExtSchemaFetchCount.get() == 1
+        missingExtSchemaFetchCount.get() == 1
+
+        cleanup:
+        LazySchemaProbe.lazyCount = null
+        LazySchemaProbe.missingCount = null
+    }
+
     private static TestExecutionSummary runSpecMethods(String targetBaseUrl, List<List> classAndMethodPairs) {
         ValidatorConfiguration.useRunOverrides(targetBaseUrl, "mock-token")
         ScimBaseSpec.resetRunState()
@@ -707,12 +1049,14 @@ class ScimSchemaSupportSpec extends Specification {
                 if (listDiscoveryEndpointsReturn404.get()) {
                     sendError(ex, 404, null, "Not found")
                 } else {
-                    sendJson(ex, 200, listResponse([userRt, groupRt]))
+                    List<Map> listedRts = omitUserFromResourceTypesList.get() ? [groupRt] : [userRt, groupRt]
+                    sendJson(ex, 200, maybeTransformDiscoveryDoc(listResponse(listedRts)))
                 }
             } else if (path == "/ResourceTypes/User") {
-                sendJson(ex, 200, userRt)
+                singleUserRtFetchCount.incrementAndGet()
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(userRt))
             } else if (path == "/ResourceTypes/Group") {
-                sendJson(ex, 200, groupRt)
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(groupRt))
             } else {
                 sendError(ex, 404, null, "ResourceType not found")
             }
@@ -720,28 +1064,46 @@ class ScimSchemaSupportSpec extends Specification {
         }
 
         if (method == "GET" && path.startsWith("/Schemas")) {
-            Map userSchema = buildStrictUserSchema()
+            Map userSchema = buildStrictUserSchema(requireImmutableTenantId.get())
             Map groupSchema = buildGroupSchema()
-            Map entSchema = buildEnterpriseSchema()
+            Map entSchema = buildEnterpriseSchema(requireEnterpriseCostCenter.get())
             Map extSchema = buildRequiredExtSchema()
             if (path == "/Schemas") {
                 if (listDiscoveryEndpointsReturn404.get()) {
                     sendError(ex, 404, null, "Not found")
                 } else {
-                    List<Map> listed = omitRequiredExtFromSchemaList.get()
-                        ? [userSchema, groupSchema, entSchema]
-                        : [userSchema, groupSchema, entSchema, extSchema]
-                    sendJson(ex, 200, listResponse(listed))
+                    List<Map> listed = [userSchema, groupSchema]
+                    if (!omitEnterpriseFromSchemaList.get()) {
+                        listed << entSchema
+                    }
+                    if (!omitRequiredExtFromSchemaList.get()) {
+                        listed << extSchema
+                    }
+                    sendJson(ex, 200, maybeTransformDiscoveryDoc(listResponse(listed)))
                 }
             } else if (path == "/Schemas/${USER_SCHEMA}") {
-                sendJson(ex, 200, userSchema)
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(userSchema))
             } else if (path == "/Schemas/${GROUP_SCHEMA}") {
-                sendJson(ex, 200, groupSchema)
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(groupSchema))
             } else if (path == "/Schemas/${ENTERPRISE_SCHEMA}") {
-                sendJson(ex, 200, entSchema)
+                singleEnterpriseSchemaFetchCount.incrementAndGet()
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(entSchema))
             } else if (path == "/Schemas/${REQ_EXT_SCHEMA}") {
                 singleExtSchemaFetchCount.incrementAndGet()
-                sendJson(ex, 200, extSchema)
+                sendJson(ex, 200, maybeTransformDiscoveryDoc(extSchema))
+            } else if (path == "/Schemas/${LAZY_EXT_SCHEMA}") {
+                lazyExtSchemaFetchCount.incrementAndGet()
+                sendJson(ex, 200, [
+                    schemas   : ["urn:ietf:params:scim:schemas:core:2.0:Schema"],
+                    id        : LAZY_EXT_SCHEMA,
+                    name      : "LazyUserExtension",
+                    attributes: [
+                        [name: "lazyToken", type: "string", multiValued: false, required: true, mutability: "readWrite", returned: "default"]
+                    ]
+                ])
+            } else if (path == "/Schemas/${MISSING_EXT_SCHEMA}") {
+                missingExtSchemaFetchCount.incrementAndGet()
+                sendError(ex, 404, null, "Schema not found")
             } else {
                 sendError(ex, 404, null, "Schema not found")
             }
@@ -801,6 +1163,10 @@ class ScimSchemaSupportSpec extends Specification {
                 String validationErr = validateStrictUserPayload(body)
                 if (validationErr != null) {
                     sendError(ex, 400, "invalidValue", validationErr)
+                    return
+                }
+                if (requireImmutableTenantId.get() && existing.tenantId != null && body.tenantId != existing.tenantId) {
+                    sendError(ex, 400, "mutability", "Immutable attribute tenantId cannot be modified")
                     return
                 }
                 Map<String, Object> updated = sanitizeUserForStorage(body, id, existing)
@@ -939,11 +1305,25 @@ class ScimSchemaSupportSpec extends Specification {
         if (!(name.familyName instanceof String) || ((String) name.familyName).isBlank()) {
             return "name.familyName is required"
         }
+        if (requireImmutableTenantId.get()) {
+            if (!(body.tenantId instanceof String) || ((String) body.tenantId).isBlank()) {
+                return "tenantId is required"
+            }
+        }
         if (requireCustomExtension.get()) {
             List schemas = (body.schemas instanceof List) ? (body.schemas as List) : []
             Map ext = (body[REQ_EXT_SCHEMA] instanceof Map) ? (body[REQ_EXT_SCHEMA] as Map) : null
             if (!schemas.contains(REQ_EXT_SCHEMA) || ext == null || !(ext.orgCode instanceof String) || ((String) ext.orgCode).isBlank()) {
                 return "Required extension ${REQ_EXT_SCHEMA} with orgCode is required"
+            }
+        }
+        if (requireEnterpriseCostCenter.get()) {
+            List schemas = (body.schemas instanceof List) ? (body.schemas as List) : []
+            if (schemas.contains(ENTERPRISE_SCHEMA)) {
+                Map ent = (body[ENTERPRISE_SCHEMA] instanceof Map) ? (body[ENTERPRISE_SCHEMA] as Map) : null
+                if (ent == null || !(ent.costCenter instanceof String) || ((String) ent.costCenter).isBlank()) {
+                    return "Enterprise extension requires costCenter"
+                }
             }
         }
         return null
@@ -963,6 +1343,9 @@ class ScimSchemaSupportSpec extends Specification {
                 return
             }
             stored[key] = v
+        }
+        if (defaultActiveTrue.get() && !stored.containsKey("active")) {
+            stored.active = true
         }
         if (existing != null && existing.groups) {
             stored.groups = existing.groups
@@ -1027,6 +1410,10 @@ class ScimSchemaSupportSpec extends Specification {
             if (eqMatch.matches()) {
                 return user[eqMatch.group(1)]?.toString()?.equalsIgnoreCase(eqMatch.group(2))
             }
+            def boolEqMatch = (clause.trim() =~ /^(\w+)\s+eq\s+(true|false)$/)
+            if (boolEqMatch.matches()) {
+                return user[boolEqMatch.group(1)]?.toString()?.equalsIgnoreCase(boolEqMatch.group(2))
+            }
             def swMatch = (clause.trim() =~ /^(\w+)\s+sw\s+"([^"]*)"$/)
             if (swMatch.matches()) {
                 return user[swMatch.group(1)]?.toString()?.toLowerCase(Locale.ROOT)?.startsWith(swMatch.group(2).toLowerCase(Locale.ROOT))
@@ -1040,59 +1427,63 @@ class ScimSchemaSupportSpec extends Specification {
         }
     }
 
-    private static Map<String, Object> buildStrictUserSchema() {
+    private static Map<String, Object> buildStrictUserSchema(boolean includeImmutableTenantId = false) {
+        List<Map<String, Object>> attrs = [
+            [name: "userName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default", uniqueness: "server"],
+            [name: "name", type: "complex", multiValued: false, required: true, mutability: "readWrite", returned: "default", subAttributes: [
+                [name: "formatted", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+                [name: "familyName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default"],
+                [name: "givenName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default"],
+                [name: "middleName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+                [name: "honorificPrefix", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+                [name: "honorificSuffix", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"]
+            ]],
+            [name: "displayName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "nickName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "profileUrl", type: "reference", multiValued: false, required: false, referenceTypes: ["external"], mutability: "readWrite", returned: "default"],
+            [name: "title", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "userType", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "preferredLanguage", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "locale", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "timezone", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
+            [name: "active", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+            [name: "password", type: "string", multiValued: false, required: false, mutability: "writeOnly", returned: "never"],
+            [name: "emails", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
+                [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "display", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "type", type: "string", multiValued: false, required: false, canonicalValues: ["work", "home", "other"], mutability: "readWrite", returned: "default"],
+                [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
+            ]],
+            [name: "phoneNumbers", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
+                [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "type", type: "string", multiValued: false, required: false, canonicalValues: ["work", "home", "mobile"], mutability: "readWrite", returned: "default"],
+                [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
+            ]],
+            [name: "entitlements", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
+                [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "type", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
+            ]],
+            [name: "roles", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
+                [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "type", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+                [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
+            ]],
+            [name: "groups", type: "complex", multiValued: true, required: false, mutability: "readOnly", returned: "default", subAttributes: [
+                [name: "value", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"],
+                [name: '$ref', type: "reference", multiValued: false, required: false, referenceTypes: ["Group"], mutability: "readOnly", returned: "default"],
+                [name: "display", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"],
+                [name: "type", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"]
+            ]]
+        ]
+        if (includeImmutableTenantId) {
+            attrs << [name: "tenantId", type: "string", multiValued: false, required: true, caseExact: false, mutability: "immutable", returned: "default", uniqueness: "none"]
+        }
         return [
             schemas   : ["urn:ietf:params:scim:schemas:core:2.0:Schema"],
             id        : USER_SCHEMA,
             name      : "User",
-            attributes: [
-                [name: "userName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default", uniqueness: "server"],
-                [name: "name", type: "complex", multiValued: false, required: true, mutability: "readWrite", returned: "default", subAttributes: [
-                    [name: "formatted", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                    [name: "familyName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default"],
-                    [name: "givenName", type: "string", multiValued: false, required: true, caseExact: false, mutability: "readWrite", returned: "default"],
-                    [name: "middleName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                    [name: "honorificPrefix", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                    [name: "honorificSuffix", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"]
-                ]],
-                [name: "displayName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "nickName", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "profileUrl", type: "reference", multiValued: false, required: false, referenceTypes: ["external"], mutability: "readWrite", returned: "default"],
-                [name: "title", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "userType", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "preferredLanguage", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "locale", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "timezone", type: "string", multiValued: false, required: false, caseExact: false, mutability: "readWrite", returned: "default"],
-                [name: "active", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                [name: "password", type: "string", multiValued: false, required: false, mutability: "writeOnly", returned: "never"],
-                [name: "emails", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
-                    [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "display", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "type", type: "string", multiValued: false, required: false, canonicalValues: ["work", "home", "other"], mutability: "readWrite", returned: "default"],
-                    [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
-                ]],
-                [name: "phoneNumbers", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
-                    [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "type", type: "string", multiValued: false, required: false, canonicalValues: ["work", "home", "mobile"], mutability: "readWrite", returned: "default"],
-                    [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
-                ]],
-                [name: "entitlements", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
-                    [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "type", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
-                ]],
-                [name: "roles", type: "complex", multiValued: true, required: false, mutability: "readWrite", returned: "default", subAttributes: [
-                    [name: "value", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "type", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                    [name: "primary", type: "boolean", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
-                ]],
-                [name: "groups", type: "complex", multiValued: true, required: false, mutability: "readOnly", returned: "default", subAttributes: [
-                    [name: "value", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"],
-                    [name: '$ref', type: "reference", multiValued: false, required: false, referenceTypes: ["Group"], mutability: "readOnly", returned: "default"],
-                    [name: "display", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"],
-                    [name: "type", type: "string", multiValued: false, required: false, mutability: "readOnly", returned: "default"]
-                ]]
-            ]
+            attributes: attrs
         ]
     }
 
@@ -1112,16 +1503,51 @@ class ScimSchemaSupportSpec extends Specification {
         ]
     }
 
-    private static Map<String, Object> buildEnterpriseSchema() {
+    private static Map<String, Object> buildEnterpriseSchema(boolean requireCostCenter = false) {
+        List<Map<String, Object>> attrs = [
+            [name: "employeeNumber", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
+            [name: "department", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
+        ]
+        if (requireCostCenter) {
+            attrs << [name: "costCenter", type: "string", multiValued: false, required: true, mutability: "readWrite", returned: "default"]
+        }
         return [
             schemas   : ["urn:ietf:params:scim:schemas:core:2.0:Schema"],
             id        : ENTERPRISE_SCHEMA,
             name      : "EnterpriseUser",
-            attributes: [
-                [name: "employeeNumber", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"],
-                [name: "department", type: "string", multiValued: false, required: false, mutability: "readWrite", returned: "default"]
-            ]
+            attributes: attrs
         ]
+    }
+
+    private Object maybeTransformDiscoveryDoc(Object node) {
+        if (!uppercaseDiscoveryKeys.get()) {
+            return node
+        }
+        Map<String, String> keyMap = [
+            Resources       : "RESOURCES",
+            id              : "ID",
+            name            : "Name",
+            endpoint        : "Endpoint",
+            schemaExtensions: "SchemaExtensions",
+            schema          : "Schema",
+            required        : "Required",
+            attributes      : "Attributes",
+            subAttributes   : "SubAttributes",
+            type            : "Type",
+            mutability      : "Mutability"
+        ]
+        if (node instanceof Map) {
+            Map<Object, Object> out = new LinkedHashMap<>()
+            ((Map<?, ?>) node).each { k, v ->
+                String ks = k.toString()
+                out.put(keyMap.getOrDefault(ks, ks), maybeTransformDiscoveryDoc(v))
+            }
+            return out
+        }
+        if (node instanceof List) {
+            return ((List<?>) node).collect { maybeTransformDiscoveryDoc(it) }
+        }
+        return node
     }
 
     private static Map<String, Object> buildRequiredExtSchema() {
@@ -1182,5 +1608,32 @@ class ScimSchemaSupportSpec extends Specification {
         ])
         if (scimType) err.scimType = scimType
         sendJson(ex, status, err)
+    }
+
+    static class LazySchemaProbe extends ScimBaseSpec {
+        static AtomicInteger lazyCount
+        static AtomicInteger missingCount
+
+        def "lazy extension schema is fetched once and missing schema 404 is deduplicated"() {
+            expect: "unlisted extension schemas are not fetched during initial discovery"
+            lazyCount.get() == 0
+            missingCount.get() == 0
+
+            when: "buildUserPayload references an unlisted extension schema twice"
+            Map<String, Object> firstLazy = buildUserPayload([schemas: [USER_SCHEMA, LAZY_EXT_SCHEMA]])
+            Map<String, Object> secondLazy = buildUserPayload([schemas: [USER_SCHEMA, LAZY_EXT_SCHEMA]])
+
+            then: "the schema is fetched lazily exactly once and its required attribute is synthesized on both payloads"
+            lazyCount.get() == 1
+            firstLazy[LAZY_EXT_SCHEMA]?.lazyToken instanceof String && !((String) firstLazy[LAZY_EXT_SCHEMA].lazyToken).isBlank()
+            secondLazy[LAZY_EXT_SCHEMA]?.lazyToken instanceof String && !((String) secondLazy[LAZY_EXT_SCHEMA].lazyToken).isBlank()
+
+            when: "buildUserPayload references a nonexistent 404 schema URN twice"
+            buildUserPayload([schemas: [USER_SCHEMA, MISSING_EXT_SCHEMA]])
+            buildUserPayload([schemas: [USER_SCHEMA, MISSING_EXT_SCHEMA]])
+
+            then: "attemptedSchemaIds deduplicates the failed lookup so /Schemas/{missing} is requested only once"
+            missingCount.get() == 1
+        }
     }
 }

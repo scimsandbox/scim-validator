@@ -106,7 +106,7 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
         Response notFound = scimRequest().get("/Users/${UUID.randomUUID()}")
         Response duplicate = createUser(userName: userName)
         Response stale = isEtagSupported() ? scimRequest().header("If-Match", 'W/"w13-stale-version"')
-            .body(JsonOutput.toJson(buildUserPayload(userName: userName))).put("/Users/${id}") : null
+            .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName]))).put("/Users/${id}") : null
 
         then: "each is handled with the status of the table and a SCIM error body"
         assertScimError(badFilter, 400, "invalidFilter")

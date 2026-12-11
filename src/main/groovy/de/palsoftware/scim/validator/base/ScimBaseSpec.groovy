@@ -520,11 +520,8 @@ abstract class ScimBaseSpec extends Specification {
         try {
             Map<String, Object> userRt = currentState.resourceTypesByName.get("User")
             if (userRt != null) {
-                Object rawExts = userRt.get("schemaExtensions")
-                List<String> extensions = (rawExts instanceof List)
-                    ? (rawExts as List).findAll { it instanceof Map }.collect { ((Map) it).get("schema")?.toString() }
-                    : []
-                if (extensions.contains(ENTERPRISE_USER_SCHEMA)) {
+                List<String> extensions = ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "User")
+                if (extensions.any { ENTERPRISE_USER_SCHEMA.equalsIgnoreCase(it) }) {
                     currentState.enterpriseState = CapabilityState.SUPPORTED
                 } else {
                     currentState.enterpriseState = CapabilityState.UNSUPPORTED
@@ -532,8 +529,12 @@ abstract class ScimBaseSpec extends Specification {
             } else {
                 Response rtResp = scimRequestQuiet().get("/ResourceTypes/User")
                 if (rtResp.statusCode() == 200) {
-                    def extensions = rtResp.jsonPath().getList("schemaExtensions.schema")
-                    if (extensions != null && extensions.contains(ENTERPRISE_USER_SCHEMA)) {
+                    Object parsed = rtResp.jsonPath().get("")
+                    Object rawExts = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "schemaExtensions") : null
+                    List<String> extensions = (rawExts instanceof List)
+                        ? (rawExts as List).findAll { it instanceof Map }.collect { ScimSchemaSupport.getIgnoreCase((Map) it, "schema")?.toString()?.trim() }.findAll { it }
+                        : []
+                    if (extensions.any { ENTERPRISE_USER_SCHEMA.equalsIgnoreCase(it) }) {
                         currentState.enterpriseState = CapabilityState.SUPPORTED
                     } else {
                         currentState.enterpriseState = CapabilityState.UNSUPPORTED
@@ -584,7 +585,8 @@ abstract class ScimBaseSpec extends Specification {
         try {
             Response rtListResp = scimRequestQuiet().get("/ResourceTypes")
             if (rtListResp.statusCode() == 200) {
-                Object resources = rtListResp.jsonPath().get("Resources")
+                Object parsed = rtListResp.jsonPath().get("")
+                Object resources = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "Resources") : null
                 if (resources instanceof List) {
                     (resources as List).each { Object item ->
                         if (item instanceof Map) {
@@ -592,29 +594,33 @@ abstract class ScimBaseSpec extends Specification {
                         }
                     }
                 }
-            } else {
-                for (String rtName : ["User", "Group"]) {
-                    try {
-                        Response singleRt = scimRequestQuiet().get("/ResourceTypes/${rtName}")
-                        if (singleRt.statusCode() == 200) {
-                            Object parsed = singleRt.jsonPath().get("")
-                            if (parsed instanceof Map) {
-                                registerResourceType(currentState, (Map<String, Object>) parsed)
-                            }
-                        }
-                    } catch (Exception ignored) {
-                        // Best-effort discovery
-                    }
-                }
             }
         } catch (Exception ignored) {
-            // Best-effort discovery; leave resourceTypesByName empty on failure
+            // Best-effort discovery; fall back to individual ResourceType endpoints below
+        }
+
+        for (String rtName : ["User", "Group"]) {
+            if (currentState.resourceTypesByName.get(rtName) != null) {
+                continue
+            }
+            try {
+                Response singleRt = scimRequestQuiet().get("/ResourceTypes/${rtName}")
+                if (singleRt.statusCode() == 200) {
+                    Object parsed = singleRt.jsonPath().get("")
+                    if (parsed instanceof Map) {
+                        registerResourceType(currentState, (Map<String, Object>) parsed)
+                    }
+                }
+            } catch (Exception ignored) {
+                // Best-effort discovery
+            }
         }
 
         try {
             Response schemasResp = scimRequestQuiet().get("/Schemas")
             if (schemasResp.statusCode() == 200) {
-                Object resources = schemasResp.jsonPath().get("Resources")
+                Object parsed = schemasResp.jsonPath().get("")
+                Object resources = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "Resources") : null
                 if (resources instanceof List) {
                     (resources as List).each { Object item ->
                         if (item instanceof Map) {
@@ -628,31 +634,57 @@ abstract class ScimBaseSpec extends Specification {
         }
 
         Set<String> neededSchemaIds = new LinkedHashSet<>([USER_SCHEMA, GROUP_SCHEMA])
-        neededSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "User"))
-        neededSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "Group"))
+        neededSchemaIds.addAll(ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "User"))
+        neededSchemaIds.addAll(ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "Group"))
         neededSchemaIds.each { String schemaId ->
-            if (ScimSchemaSupport.findSchema(currentState.schemasById, schemaId) != null) {
-                return
-            }
-            try {
-                Response singleSchema = scimRequestQuiet().get("/Schemas/${schemaId}")
-                if (singleSchema.statusCode() == 200) {
-                    Object parsed = singleSchema.jsonPath().get("")
-                    if (parsed instanceof Map) {
-                        registerSchemaDefinition(currentState, (Map<String, Object>) parsed)
-                    }
-                }
-            } catch (Exception ignored) {
-                // Best-effort discovery
-            }
+            fetchSchemaIfMissing(currentState, schemaId)
         }
 
         currentState.schemaMetadataLoaded = true
     }
 
+    private static void fetchSchemaIfMissing(RuntimeState currentState, String schemaId) {
+        if (!hasText(schemaId)) {
+            return
+        }
+        String trimmed = schemaId.trim()
+        if (ScimSchemaSupport.findSchema(currentState.schemasById, trimmed) != null) {
+            return
+        }
+        String normalizedKey = trimmed.toLowerCase(Locale.ROOT)
+        if (!currentState.attemptedSchemaIds.add(normalizedKey)) {
+            return
+        }
+        try {
+            Response singleSchema = scimRequestQuiet().get("/Schemas/${trimmed}")
+            if (singleSchema.statusCode() == 200) {
+                Object parsed = singleSchema.jsonPath().get("")
+                if (parsed instanceof Map) {
+                    registerSchemaDefinition(currentState, (Map<String, Object>) parsed)
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort discovery
+        }
+    }
+
+    protected static void ensureSchemasLoadedForPayload(RuntimeState currentState, Map<?, ?> payload) {
+        if (payload == null) {
+            return
+        }
+        Object rawSchemas = ScimSchemaSupport.getIgnoreCase(payload, "schemas")
+        if (rawSchemas instanceof List) {
+            (rawSchemas as List).each { Object entry ->
+                if (entry != null) {
+                    fetchSchemaIfMissing(currentState, entry.toString())
+                }
+            }
+        }
+    }
+
     private static void registerResourceType(RuntimeState currentState, Map<String, Object> rt) {
-        String name = rt.get("name")?.toString()?.trim()
-        String endpoint = rt.get("endpoint")?.toString()?.trim()?.replaceFirst("^/", "")
+        String name = ScimSchemaSupport.getIgnoreCase(rt, "name")?.toString()?.trim()
+        String endpoint = ScimSchemaSupport.getIgnoreCase(rt, "endpoint")?.toString()?.trim()?.replaceFirst("^/", "")
         if ("User".equalsIgnoreCase(name) || "Users".equalsIgnoreCase(endpoint)) {
             currentState.resourceTypesByName.put("User", rt)
         } else if ("Group".equalsIgnoreCase(name) || "Groups".equalsIgnoreCase(endpoint)) {
@@ -663,7 +695,7 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     private static void registerSchemaDefinition(RuntimeState currentState, Map<String, Object> schema) {
-        String id = schema.get("id")?.toString()?.trim()
+        String id = ScimSchemaSupport.getIgnoreCase(schema, "id")?.toString()?.trim()
         if (hasText(id)) {
             currentState.schemasById.put(id, schema)
         }
@@ -821,6 +853,7 @@ abstract class ScimBaseSpec extends Specification {
         boolean schemaMetadataLoaded
         Map<String, Map<String, Object>> schemasById = new LinkedHashMap<>()
         Map<String, Map<String, Object>> resourceTypesByName = new LinkedHashMap<>()
+        Set<String> attemptedSchemaIds = new LinkedHashSet<>()
     }
 
     /**
@@ -858,6 +891,15 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     /**
+     * Return writable (readWrite or immutable), returned, single-valued string sub-attributes
+     * of {@code complexAttrName} on the User schema.
+     */
+    protected List<String> findWritableUserSubAttributes(String complexAttrName, List<String> candidates) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.findWritableSubAttributes(state().schemasById, USER_SCHEMA, complexAttrName, candidates)
+    }
+
+    /**
      * Enrich a User payload map with all writable {@code required: true} attributes and required
      * schema extensions declared by the target server's {@code /Schemas} and {@code /ResourceTypes}.
      */
@@ -867,6 +909,7 @@ abstract class ScimBaseSpec extends Specification {
                                                               boolean fillComplexSubAttributes = true) {
         ensureSchemaMetadataLoaded()
         RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, payload)
         return ScimSchemaSupport.applyRequiredSchemaAttributes(
             payload,
             "User",
@@ -891,6 +934,7 @@ abstract class ScimBaseSpec extends Specification {
                                                                boolean fillComplexSubAttributes = true) {
         ensureSchemaMetadataLoaded()
         RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, payload)
         return ScimSchemaSupport.applyRequiredSchemaAttributes(
             payload,
             "Group",
@@ -925,6 +969,47 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     /**
+     * Build a schema-compliant SCIM User PUT payload for an existing user ({@code Map}, {@code Response},
+     * or {@code String id}), preserving existing values of {@code immutable} attributes unless explicitly
+     * overridden in {@code overrides}, and synthesizing any remaining required attributes/extensions.
+     */
+    protected Map<String, Object> buildUserPutPayload(Object existingUserOrId,
+                                                      Map overrides = [:],
+                                                      boolean includeRequiredExtensions = true,
+                                                      boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, overrides)
+
+        List<String> extraSchemas = extractSchemaUrns(overrides)
+        Map<String, Object> existingMap = resolveExistingResourceForPut(
+            existingUserOrId, "/Users", "User", USER_SCHEMA, currentState, extraSchemas
+        )
+        if (existingMap != null) {
+            ensureSchemasLoadedForPayload(currentState, existingMap)
+        }
+
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [USER_SCHEMA])
+        String fallbackUserName = (existingMap != null ? ScimSchemaSupport.getIgnoreCase(existingMap, "userName")?.toString() : null)
+            ?: "testuser_${uniqueSuffix}_${faker.name().username()}@test.com".toString()
+        payload.put("userName", fallbackUserName)
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        if (existingMap != null) {
+            ScimSchemaSupport.preserveImmutableValues(
+                payload, existingMap, "User", USER_SCHEMA,
+                currentState.schemasById, currentState.resourceTypesByName, overrides
+            )
+        }
+        return applyRequiredUserAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    /**
      * Build a minimal schema-compliant SCIM Group payload containing {@code schemas}, {@code displayName},
      * any caller-provided overrides, and all target-schema required attributes and extensions.
      */
@@ -941,6 +1026,107 @@ abstract class ScimBaseSpec extends Specification {
             }
         }
         return applyRequiredGroupAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    /**
+     * Build a schema-compliant SCIM Group PUT payload for an existing group ({@code Map}, {@code Response},
+     * or {@code String id}), preserving existing values of {@code immutable} attributes unless explicitly
+     * overridden in {@code overrides}, and synthesizing any remaining required attributes/extensions.
+     */
+    protected Map<String, Object> buildGroupPutPayload(Object existingGroupOrId,
+                                                       Map overrides = [:],
+                                                       boolean includeRequiredExtensions = true,
+                                                       boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, overrides)
+
+        List<String> extraSchemas = extractSchemaUrns(overrides)
+        Map<String, Object> existingMap = resolveExistingResourceForPut(
+            existingGroupOrId, "/Groups", "Group", GROUP_SCHEMA, currentState, extraSchemas
+        )
+        if (existingMap != null) {
+            ensureSchemasLoadedForPayload(currentState, existingMap)
+        }
+
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [GROUP_SCHEMA])
+        String fallbackDisplayName = (existingMap != null ? ScimSchemaSupport.getIgnoreCase(existingMap, "displayName")?.toString() : null)
+            ?: "testgroup_${uniqueSuffix}".toString()
+        payload.put("displayName", fallbackDisplayName)
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        if (existingMap != null) {
+            ScimSchemaSupport.preserveImmutableValues(
+                payload, existingMap, "Group", GROUP_SCHEMA,
+                currentState.schemasById, currentState.resourceTypesByName, overrides
+            )
+        }
+        return applyRequiredGroupAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    private static List<String> extractSchemaUrns(Map<?, ?> map) {
+        if (map == null) {
+            return []
+        }
+        Object rawSchemas = ScimSchemaSupport.getIgnoreCase(map, "schemas")
+        if (!(rawSchemas instanceof List)) {
+            return []
+        }
+        return (rawSchemas as List).collect { it?.toString()?.trim() }.findAll { hasText(it) }
+    }
+
+    private static Map<String, Object> resolveExistingResourceForPut(Object existingOrId,
+                                                                     String endpoint,
+                                                                     String resourceTypeName,
+                                                                     String coreSchemaUrn,
+                                                                     RuntimeState currentState,
+                                                                     Collection<String> extraSchemaUrns) {
+        if (existingOrId == null) {
+            return null
+        }
+        if (existingOrId instanceof Map) {
+            return (Map<String, Object>) existingOrId
+        }
+        if (existingOrId instanceof Response) {
+            Response resp = (Response) existingOrId
+            if (resp.statusCode() in [200, 201]) {
+                try {
+                    Object parsed = resp.jsonPath().get("")
+                    if (parsed instanceof Map) {
+                        return (Map<String, Object>) parsed
+                    }
+                } catch (Exception ignored) {
+                    return null
+                }
+            }
+            return null
+        }
+        String id = existingOrId.toString()?.trim()
+        if (!hasText(id)) {
+            return null
+        }
+        if (!ScimSchemaSupport.hasWritableImmutableAttributes(
+            resourceTypeName, coreSchemaUrn, currentState.schemasById, currentState.resourceTypesByName, extraSchemaUrns
+        )) {
+            return null
+        }
+        try {
+            Response fetched = scimRequestQuiet().get("${endpoint}/${id}")
+            if (fetched.statusCode() == 200) {
+                Object parsed = fetched.jsonPath().get("")
+                if (parsed instanceof Map) {
+                    return (Map<String, Object>) parsed
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort lookup
+        }
+        return null
     }
 
     /**

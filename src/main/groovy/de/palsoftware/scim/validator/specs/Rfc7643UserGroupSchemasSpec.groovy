@@ -314,7 +314,7 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         assert created.statusCode() == 201 : "RFC 7643 4.1.1: POST must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
         String userName = created.jsonPath().getString("userName")
-        def put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, password: password + "x"))).put("/Users/${id}")
+        def put = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, password: password + "x"]))).put("/Users/${id}")
 
         then: "password is writeOnly/never in the schema and never appears in responses"
         assert pwAttr != null : "RFC 7643 4.1.1: the User schema must define password"
@@ -631,12 +631,12 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         String groupId = group.jsonPath().getString("id")
 
         when: "membership is attempted through the User resource, then through the Group resource"
-        def put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: user.userName,
-                groups: [[value: groupId]]))).put("/Users/${user.id}")
+        def put = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(user, [userName: user.userName,
+                groups: [[value: groupId]]]))).put("/Users/${user.id}")
         List afterPutUser = fetchUser(user.id).groups?.collect { it.value } ?: []
         List afterPutGroup = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
-        def viaGroup = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: group.jsonPath().getString("displayName"),
-                members: [[value: other.id], [value: user.id]]))).put("/Groups/${groupId}")
+        def viaGroup = scimRequest().body(JsonOutput.toJson(buildGroupPutPayload(group, [displayName: group.jsonPath().getString("displayName"),
+                members: [[value: other.id], [value: user.id]]]))).put("/Groups/${groupId}")
         List afterGroupUser = fetchUser(user.id).groups?.collect { it.value } ?: []
 
         then: "groups declares mutability='readOnly' in /Schemas when present, the User resource cannot change membership, and the Group resource can"
@@ -726,11 +726,11 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         String displayName = group.jsonPath().getString("displayName")
 
         when: "a member is added and then another one removed through the Group resource"
-        def added = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: displayName,
-                members: [[value: u1.id], [value: u2.id]]))).put("/Groups/${groupId}")
+        def added = scimRequest().body(JsonOutput.toJson(buildGroupPutPayload(group, [displayName: displayName,
+                members: [[value: u1.id], [value: u2.id]]]))).put("/Groups/${groupId}")
         List afterAdd = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
-        def removed = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: displayName,
-                members: [[value: u2.id]]))).put("/Groups/${groupId}")
+        def removed = scimRequest().body(JsonOutput.toJson(buildGroupPutPayload(group, [displayName: displayName,
+                members: [[value: u2.id]]]))).put("/Groups/${groupId}")
         List afterRemove = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
 
         then: "values can be added and removed while declared member sub-attributes are immutable"

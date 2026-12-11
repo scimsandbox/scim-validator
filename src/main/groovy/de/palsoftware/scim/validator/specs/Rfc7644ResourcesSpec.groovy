@@ -184,6 +184,9 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         List<String> omittedAttrs = ["displayName", "title", "nickName", "emails", "phoneNumbers", "name"].findAll { String attr ->
             !sentKeys.contains(attr.toLowerCase(Locale.ROOT))
         }
+        if (omittedAttrs.isEmpty()) {
+            throw new TestAbortedException("All candidate readWrite attributes are required by the target schema; no omitted optional attribute to verify")
+        }
         for (String attr : omittedAttrs) {
             assert ScimJsonSupport.getLiteralAttribute(getMap, attr) == ScimJsonSupport.getLiteralAttribute(postMap, attr) :
                 "RFC 7644 3.3: non-asserted attribute '${attr}' must be the same in the POST response (${ScimJsonSupport.getLiteralAttribute(postMap, attr)}) and a later GET (${ScimJsonSupport.getLiteralAttribute(getMap, attr)})"
@@ -602,8 +605,8 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
 
         when: "PUT supplies members for the first time"
         Response put = scimRequest()
-            .body(JsonOutput.toJson(buildGroupPayload(displayName: group.jsonPath().getString("displayName"),
-                                     members: [[value: userId]])))
+            .body(JsonOutput.toJson(buildGroupPutPayload(group, [displayName: group.jsonPath().getString("displayName"),
+                                     members: [[value: userId]]])))
             .put("/Groups/${groupId}")
 
         then: "the new values are applied"

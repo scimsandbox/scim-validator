@@ -231,7 +231,7 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     protected Map updateSet(String method) {
         Map u = syncUser()
         Response r = (method == "PUT")
-            ? asyncRequest("PUT", "/Users/${u.id}", buildUserPayload(userName: u.userName, displayName: "w9967 put"))
+            ? asyncRequest("PUT", "/Users/${u.id}", buildUserPutPayload(u.id, [userName: u.userName, displayName: "w9967 put"]))
             : asyncRequest("PATCH", "/Users/${u.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 patch"]]])
         requireAccepted(r, method.toLowerCase())
         Map claims = fetchSet(r)

@@ -134,7 +134,7 @@ class Rfc7644VersioningSpec extends ScimBaseSpec {
         String id = created.jsonPath().getString("id")
         String userName = created.jsonPath().getString("userName")
         Response get = scimRequest().get("/Users/${id}")
-        Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, displayName: "W13 etag"))).put("/Users/${id}")
+        Response put = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "W13 etag"]))).put("/Users/${id}")
 
         then: "the version is specified as an ETag HTTP header on each response that returns the resource"
         [[created, "POST"], [get, "GET"], [put, "PUT"]].each { pair ->
@@ -180,7 +180,7 @@ class Rfc7644VersioningSpec extends ScimBaseSpec {
 
         when: "the user is read conditionally with If-None-Match, before and after a change"
         Response unchanged = scimRequest().header("If-None-Match", etag).get("/Users/${id}")
-        Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, displayName: "W13 changed"))).put("/Users/${id}")
+        Response put = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "W13 changed"]))).put("/Users/${id}")
         Response changed = scimRequest().header("If-None-Match", etag).get("/Users/${id}")
 
         then: "the unchanged resource gives 304 with an empty body, the modified one the full representation"
@@ -207,9 +207,9 @@ class Rfc7644VersioningSpec extends ScimBaseSpec {
 
         when: "PUT is sent with a matching If-Match, then again with the now outdated ETag"
         Response okPut = scimRequest().header("If-Match", first)
-            .body(JsonOutput.toJson(buildUserPayload(userName: userName, displayName: "W13 one"))).put("/Users/${id}")
+            .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "W13 one"]))).put("/Users/${id}")
         Response stalePut = scimRequest().header("If-Match", first)
-            .body(JsonOutput.toJson(buildUserPayload(userName: userName, displayName: "W13 two"))).put("/Users/${id}")
+            .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "W13 two"]))).put("/Users/${id}")
         String second = okPut.header("ETag")
 
         then: "the matching PUT succeeds, the outdated one fails with 412 and changes nothing"

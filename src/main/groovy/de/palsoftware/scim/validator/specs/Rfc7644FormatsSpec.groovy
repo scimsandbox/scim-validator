@@ -177,7 +177,7 @@ class Rfc7644FormatsSpec extends ScimBaseSpec {
         if (post.statusCode() == 201) createdUserIds << post.jsonPath().getString("id")
         Response get = scimRequest().queryParam("attributes", "userName").get("/Users/${id}")
         Response put = scimRequest().queryParam("attributes", "userName")
-            .body(JsonOutput.toJson(buildUserPayload(userName: u.userName, displayName: "W13 Put", title: "Put title", active: true)))
+            .body(JsonOutput.toJson(buildUserPutPayload(id, [userName: u.userName, displayName: "W13 Put", title: "Put title", active: true])))
             .put("/Users/${id}")
         Response patch = isPatchSupported() ? scimRequest().queryParam("attributes", "userName")
             .body(JsonOutput.toJson(buildPatchOp([[op: "replace", path: "title", value: "Patched title"]])))

@@ -558,7 +558,7 @@ class Rfc7644FilteringSpec extends ScimBaseSpec {
         assert idsOf(present) == [id] : "RFC 7644 3.4.2.2: 'active pr' must match a defaulted attribute that was returned"
 
         when: "the attribute is modified by the client"
-        Response put = scimRequest().body(groovy.json.JsonOutput.toJson(buildUserPayload(userName: un, active: !returned))).put("/Users/${id}")
+        Response put = scimRequest().body(groovy.json.JsonOutput.toJson(buildUserPutPayload(created, [userName: un, active: !returned]))).put("/Users/${id}")
 
         then:
         assert put.statusCode() == 200 : "setup: PUT /Users/{id} must return 200 but was ${put.statusCode()}: ${put.body().asString().take(300)}"
