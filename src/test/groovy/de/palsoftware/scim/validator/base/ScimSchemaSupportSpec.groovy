@@ -481,6 +481,29 @@ class ScimSchemaSupportSpec extends Specification {
 
         then: "\$ref honors the type hint and resolves to /Groups/{id}"
         groupPayload.members == [[type: "Group", value: "grp-99", '$ref': "https://scim.example.test/v2/Groups/grp-99"]]
+
+        when: "required complex attribute is absent and declares required type with canonicalValues=['Group','User'] alongside value and \$ref"
+        Map<String, Map<String, Object>> reqMemberSchemas = [
+            (GROUP_SCHEMA): [
+                id        : GROUP_SCHEMA,
+                attributes: [
+                    [name: "displayName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                    [name: "members", type: "complex", multiValued: true, required: true, mutability: "readWrite", subAttributes: [
+                        [name: "value", type: "string", multiValued: false, required: true, mutability: "immutable"],
+                        [name: '$ref', type: "reference", multiValued: false, required: true, referenceTypes: ["User", "Group"], mutability: "immutable"],
+                        [name: "type", type: "string", multiValued: false, required: true, canonicalValues: ["Group", "User"], mutability: "immutable"]
+                    ]]
+                ]
+            ]
+        ]
+        Map<String, Object> synthesizedGroup = new LinkedHashMap<>([schemas: [GROUP_SCHEMA], displayName: "Auto Members Group"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(synthesizedGroup, "Group", GROUP_SCHEMA, reqMemberSchemas, [:], "s7777777", faker, "https://scim.example.test/v2")
+
+        then: "type is synthesized before \$ref so \$ref matches the synthesized type='Group'"
+        synthesizedGroup.members instanceof List && (synthesizedGroup.members as List).size() == 1
+        synthesizedGroup.members[0].type == "Group"
+        synthesizedGroup.members[0].value instanceof String && !((String) synthesizedGroup.members[0].value).isBlank()
+        synthesizedGroup.members[0]['$ref'] == "https://scim.example.test/v2/Groups/${synthesizedGroup.members[0].value}"
     }
 
     def "ScimSchemaSupport preserves explicit empty or non-list schemas and defaults only when schemas key is absent"() {
@@ -655,9 +678,12 @@ class ScimSchemaSupportSpec extends Specification {
             (REQ_EXT_SCHEMA): [extImmutable: "EXT-FIXED", extMutable: "OldExt"]
         ]
 
-        expect: "hasWritableImmutableAttributes detects immutable attributes accurately and ignores readOnly containers"
+        expect: "hasWritableImmutableAttributes detects immutable attributes accurately across core, required, and optional extensions while ignoring readOnly containers"
         ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, schemas, resourceTypes)
         ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [(USER_SCHEMA): buildStrictUserSchema(), (REQ_EXT_SCHEMA): extSchema], resourceTypes)
+        ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA,
+            [(USER_SCHEMA): buildStrictUserSchema(), (REQ_EXT_SCHEMA): extSchema],
+            [User: [name: "User", endpoint: "/Users", schema: USER_SCHEMA, schemaExtensions: [[schema: REQ_EXT_SCHEMA, required: false]]]])
         !ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [(USER_SCHEMA): buildStrictUserSchema()], [:])
         !ScimSchemaSupport.hasWritableImmutableAttributes("User", USER_SCHEMA, [
             (USER_SCHEMA): [
@@ -702,6 +728,51 @@ class ScimSchemaSupportSpec extends Specification {
         then: "schemas is initialized with coreSchemaUrn and the extension URN"
         noSchemasPut.schemas == [USER_SCHEMA, REQ_EXT_SCHEMA]
         noSchemasPut[REQ_EXT_SCHEMA].extImmutable == "EXT-FIXED"
+
+        when: "Group PUT omits optional multi-valued members whose sub-attributes are immutable"
+        Map<String, Object> groupSchema = [
+            id        : GROUP_SCHEMA,
+            attributes: [
+                [name: "displayName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                [name: "members", type: "complex", multiValued: true, required: false, mutability: "readWrite", subAttributes: [
+                    [name: "value", type: "string", multiValued: false, required: false, mutability: "immutable"],
+                    [name: "type", type: "string", multiValued: false, required: false, mutability: "immutable"],
+                    [name: "immutableTag", type: "string", multiValued: false, required: false, mutability: "immutable"]
+                ]],
+                [name: "requiredTags", type: "complex", multiValued: true, required: true, mutability: "readWrite", subAttributes: [
+                    [name: "value", type: "string", multiValued: false, required: true, mutability: "immutable"],
+                    [name: "code", type: "string", multiValued: false, required: true, mutability: "immutable"]
+                ]]
+            ]
+        ]
+        Map<String, Map<String, Object>> grpSchemas = [(GROUP_SCHEMA): groupSchema]
+        Map<String, Object> existingGroup = [
+            schemas     : [GROUP_SCHEMA],
+            id          : "g-1",
+            displayName : "Old Group",
+            members     : [
+                [value: "u-1", type: "User", immutableTag: "keep-me"],
+                [value: "u-2", type: "User", immutableTag: "drop-me"]
+            ],
+            requiredTags: [[value: "t-1", code: "C1"]]
+        ]
+        Map<String, Object> omittedMembersPut = new LinkedHashMap<>([schemas: [GROUP_SCHEMA], displayName: "Renamed Group"])
+        ScimSchemaSupport.preserveImmutableValues(omittedMembersPut, existingGroup, "Group", GROUP_SCHEMA, grpSchemas, [:], [displayName: "Renamed Group"])
+
+        then: "omitted optional members are NOT resurrected while omitted required multi-valued attribute IS preserved"
+        !omittedMembersPut.containsKey("members")
+        omittedMembersPut.requiredTags == [[value: "t-1", code: "C1"]]
+
+        when: "Group PUT retains u-1 (omitting its immutableTag/type) and removes u-2"
+        List<Map<String, Object>> callerMembers = [[value: "u-1"]]
+        Map<String, Object> retainedOverrides = [displayName: "Renamed Group", members: callerMembers]
+        Map<String, Object> retainedMembersPut = new LinkedHashMap<>([schemas: [GROUP_SCHEMA], displayName: "Renamed Group", members: callerMembers])
+        ScimSchemaSupport.preserveImmutableValues(retainedMembersPut, existingGroup, "Group", GROUP_SCHEMA, grpSchemas, [:], retainedOverrides)
+
+        then: "matching entry preserves immutable sub-attributes, removed u-2 is not resurrected, and caller map is untouched"
+        retainedMembersPut.members == [[value: "u-1", type: "User", immutableTag: "keep-me"]]
+        callerMembers == [[value: "u-1"]]
+        existingGroup.members.size() == 2
     }
 
     def "ScimSchemaSupport handles case-insensitive discovery keys, findWritableSubAttributes, and monotonic unique numeric generation"() {

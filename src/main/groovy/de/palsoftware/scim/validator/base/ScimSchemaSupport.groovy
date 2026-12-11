@@ -3,7 +3,6 @@ package de.palsoftware.scim.validator.base
 import net.datafaker.Faker
 
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Pure helper utilities for inspecting cached SCIM /ResourceTypes and /Schemas definitions
@@ -13,7 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger
 final class ScimSchemaSupport {
 
     private static final Set<String> SERVER_MANAGED_ATTRS = ["schemas", "id", "meta"] as Set<String>
-    private static final AtomicInteger UNIQUE_NUMBER_SEQ = new AtomicInteger(1_000_000)
 
     private ScimSchemaSupport() {}
 
@@ -198,9 +196,9 @@ final class ScimSchemaSupport {
     }
 
     /**
-     * Return true iff the core schema, any required schema extension for {@code resourceTypeName},
-     * or any URN in {@code extraSchemaUrns} declares a non-server-managed top-level or complex
-     * sub-attribute with {@code mutability: "immutable"} (case-insensitive, trimmed).
+     * Return true iff the core schema, any declared schema extension (required or optional) for
+     * {@code resourceTypeName}, or any URN in {@code extraSchemaUrns} declares a non-server-managed
+     * top-level or complex sub-attribute with {@code mutability: "immutable"} (case-insensitive, trimmed).
      */
     static boolean hasWritableImmutableAttributes(String resourceTypeName,
                                                   String coreSchemaUrn,
@@ -211,7 +209,7 @@ final class ScimSchemaSupport {
         if (hasText(coreSchemaUrn)) {
             urnsToCheck << coreSchemaUrn
         }
-        requiredSchemaExtensions(resourceTypesByName, resourceTypeName).each { String extUrn ->
+        allSchemaExtensions(resourceTypesByName, resourceTypeName).each { String extUrn ->
             if (!containsIgnoreCase(urnsToCheck, extUrn)) {
                 urnsToCheck << extUrn
             }
@@ -436,14 +434,83 @@ final class ScimSchemaSupport {
                         anyChanged = true
                     }
                 } else if (isMultiValued(attr) && existingVal instanceof List && !((List) existingVal).isEmpty()) {
+                    Object targetListObj = target.get(targetKey)
                     if (overrideKey == null && findKeyIgnoreCase(target, attrName) == null) {
-                        target.put(targetKey, deepCopyValue(existingVal))
-                        anyChanged = true
+                        if (isClientRequired(attr)) {
+                            target.put(targetKey, deepCopyValue(existingVal))
+                            anyChanged = true
+                        }
+                    } else if (targetListObj instanceof List && !((List) targetListObj).isEmpty()) {
+                        List existingList = (List) existingVal
+                        List targetList = (List) targetListObj
+                        List overrideList = (overrideKey != null && callerOverrides.get(overrideKey) instanceof List)
+                            ? (List) callerOverrides.get(overrideKey)
+                            : null
+                        List updatedList = []
+                        boolean listChanged = false
+                        targetList.eachWithIndex { Object elem, int idx ->
+                            if (!(elem instanceof Map)) {
+                                updatedList << deepCopyValue(elem)
+                                return
+                            }
+                            Map<?, ?> targetElem = (Map<?, ?>) elem
+                            Map<String, Object> elemCopy = new LinkedHashMap<>((Map<String, Object>) deepCopyValue(targetElem))
+                            Map<?, ?> matchedExisting = findMatchingExistingElement(existingList, targetElem)
+                            if (matchedExisting != null) {
+                                Map<?, ?> elemOverrides = (overrideList != null && idx < overrideList.size() && overrideList[idx] instanceof Map)
+                                    ? (Map<?, ?>) overrideList[idx]
+                                    : [:]
+                                subAttrs.each { Object subItem ->
+                                    if (!(subItem instanceof Map)) {
+                                        return
+                                    }
+                                    Map sub = (Map) subItem
+                                    if (!isImmutable(sub)) {
+                                        return
+                                    }
+                                    String subName = getIgnoreCase(sub, "name")?.toString()?.trim()
+                                    if (!hasText(subName)
+                                        || findKeyIgnoreCase(elemCopy, subName) != null
+                                        || findKeyIgnoreCase(elemOverrides, subName) != null) {
+                                        return
+                                    }
+                                    String existingSubKey = findKeyIgnoreCase(matchedExisting, subName)
+                                    if (existingSubKey != null) {
+                                        Object existingSubVal = matchedExisting.get(existingSubKey)
+                                        if (existingSubVal != null) {
+                                            elemCopy.put(subName, deepCopyValue(existingSubVal))
+                                            listChanged = true
+                                        }
+                                    }
+                                }
+                            }
+                            updatedList << elemCopy
+                        }
+                        if (listChanged) {
+                            target.put(targetKey, updatedList)
+                            anyChanged = true
+                        }
                     }
                 }
             }
         }
         return anyChanged
+    }
+
+    private static Map<?, ?> findMatchingExistingElement(List existingList, Map<?, ?> targetElem) {
+        String targetVal = getIgnoreCase(targetElem, "value")?.toString()?.trim()
+        if (hasText(targetVal)) {
+            return existingList.find { Object candidate ->
+                candidate instanceof Map && targetVal.equalsIgnoreCase(getIgnoreCase((Map<?, ?>) candidate, "value")?.toString()?.trim())
+            } as Map<?, ?>
+        }
+        String targetRef = getIgnoreCase(targetElem, '$ref')?.toString()?.trim()
+        if (hasText(targetRef)) {
+            return existingList.find { Object candidate ->
+                candidate instanceof Map && targetRef.equalsIgnoreCase(getIgnoreCase((Map<?, ?>) candidate, '$ref')?.toString()?.trim())
+            } as Map<?, ?>
+        }
+        return null
     }
 
     private static Object deepCopyValue(Object value) {
@@ -662,8 +729,34 @@ final class ScimSchemaSupport {
         }
         List subAttrs = rawSubAttrs as List
 
-        // Keep 'value' and '$ref' consistent on reference-bearing complex objects
-        // (e.g. EnterpriseUser.manager, Group.members) regardless of sub-attribute declaration order.
+        // 1. Populate all non-value, non-$ref required sub-attributes first so hints such as 'type'
+        //    (including canonicalValues defaults) are already present before deriving '$ref'.
+        subAttrs.each { Object item ->
+            if (!(item instanceof Map)) {
+                return
+            }
+            Map sub = (Map) item
+            String subName = getIgnoreCase(sub, "name")?.toString()?.trim()
+            if (!hasText(subName) || isReadOnly(sub)) {
+                return
+            }
+            if ("value".equalsIgnoreCase(subName) || '$ref'.equalsIgnoreCase(subName)) {
+                return
+            }
+            if (!ScimBaseSpec.asBoolean(getIgnoreCase(sub, "required"), false)) {
+                return
+            }
+            if (findKeyIgnoreCase(subContainer, subName) != null) {
+                return
+            }
+            Object synthesized = synthesizeAttributeValue(sub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
+            if (synthesized != null) {
+                subContainer.put(subName, synthesized)
+            }
+        }
+
+        // 2. Keep 'value' and '$ref' consistent on reference-bearing complex objects
+        //    (e.g. EnterpriseUser.manager, Group.members) regardless of sub-attribute declaration order.
         Map valueSub = subAttrs.find { Object item ->
             item instanceof Map && "value".equalsIgnoreCase(getIgnoreCase((Map) item, "name")?.toString()?.trim())
         } as Map
@@ -713,26 +806,22 @@ final class ScimSchemaSupport {
             if (derivedVal != null) {
                 subContainer.put(valueSubName, derivedVal)
             }
-        }
-
-        subAttrs.each { Object item ->
-            if (!(item instanceof Map)) {
-                return
+        } else {
+            if (valueRequired && existingValueKey == null) {
+                String valueSubName = getIgnoreCase(valueSub, "name")?.toString()?.trim() ?: "value"
+                Object synthesizedVal = synthesizeAttributeValue(valueSub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
+                if (synthesizedVal != null) {
+                    subContainer.put(valueSubName, synthesizedVal)
+                }
             }
-            Map sub = (Map) item
-            String subName = getIgnoreCase(sub, "name")?.toString()?.trim()
-            if (!hasText(subName) || isReadOnly(sub)) {
-                return
-            }
-            if (!ScimBaseSpec.asBoolean(getIgnoreCase(sub, "required"), false)) {
-                return
-            }
-            if (findKeyIgnoreCase(subContainer, subName) != null) {
-                return
-            }
-            Object synthesized = synthesizeAttributeValue(sub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
-            if (synthesized != null) {
-                subContainer.put(subName, synthesized)
+            if (refRequired && existingRefKey == null) {
+                String refSubName = getIgnoreCase(refSub, "name")?.toString()?.trim() ?: '$ref'
+                Object synthesizedRef = hasText(preferredType)
+                    ? synthesizeReferenceValueForId(refSub, UUID.randomUUID().toString(), baseUrl, preferredType)
+                    : synthesizeAttributeValue(refSub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
+                if (synthesizedRef != null) {
+                    subContainer.put(refSubName, synthesizedRef)
+                }
             }
         }
     }
@@ -1089,9 +1178,8 @@ final class ScimSchemaSupport {
     }
 
     private static int nextUniquePositiveInt() {
-        return UNIQUE_NUMBER_SEQ.updateAndGet { int cur ->
-            (cur >= Integer.MAX_VALUE - 1 || cur < 1) ? 1_000_000 : cur + 1
-        }
+        long bits = UUID.randomUUID().getLeastSignificantBits() & 0x7FFF_FFFFL
+        return (int) (bits == 0L ? 1L : bits)
     }
 
     private static boolean hasCanonicalStringValues(Map attr) {
