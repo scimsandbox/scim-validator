@@ -303,15 +303,15 @@ class Rfc7643ResourceTypeSpec extends ScimBaseSpec {
 
     private Map basePayloadFor(String resourceType, List<String> schemas) {
         if (resourceType == "User") {
-            return [
+            return buildUserPayload([
                 schemas : schemas,
                 userName: "rfc7643_reqext_${uniqueTag('u')}@test.com".toString()
-            ]
+            ], false)
         }
-        return [
+        return buildGroupPayload([
             schemas    : schemas,
             displayName: "rfc7643_reqext_${uniqueTag('g')}".toString()
-        ]
+        ], false)
     }
 
     private Response postAndTrack(String resourceType, String endpoint, Map payload) {

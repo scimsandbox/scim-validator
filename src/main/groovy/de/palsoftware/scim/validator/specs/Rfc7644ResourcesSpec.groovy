@@ -69,7 +69,7 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
             Map bulk = [
                 schemas   : [BULK_REQUEST_SCHEMA],
                 Operations: [[method: "POST", path: "/Users", bulkId: "b1",
-                              data  : [schemas: [USER_SCHEMA], userName: bulkName]]]
+                              data  : buildUserPayload(userName: bulkName)]]
             ]
             Response bulkResp = scimRequest().body(JsonOutput.toJson(bulk)).post("/Bulk")
             String bulkLocation = bulkResp.jsonPath().getString("Operations[0].location")
@@ -90,7 +90,7 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
 
         when: "PUT is used on a non-existent user"
         Response put = scimRequest()
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], id: fakeId, userName: name]))
+            .body(JsonOutput.toJson(buildUserPayload(id: fakeId, userName: name)))
             .put("/Users/${fakeId}")
         if (put.statusCode() in [200, 201]) {
             String newId = put.jsonPath().getString("id")
@@ -122,8 +122,8 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     def "RFC7644-3.3-7490d1: The server SHALL process attributes according to the following mutability rules:"() {
         given: "a POST body asserting readOnly attributes and omitting optional readWrite attributes"
         String name = "res7490_${uniq()}@test.com"
-        Map payload = [schemas: [USER_SCHEMA], userName: name, id: "client-id-${uniq()}",
-                       meta   : [created: "2001-01-01T00:00:00Z", resourceType: "Group"]]
+        Map payload = buildUserPayload(userName: name, id: "client-id-${uniq()}".toString(),
+                       meta: [created: "2001-01-01T00:00:00Z", resourceType: "Group"])
 
         when:
         Response response = scimRequestQuiet().body(JsonOutput.toJson(payload)).post("/Users")
@@ -142,10 +142,10 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     def "RFC7644-3.3-ae7143: In the request body, attributes whose mutability is 'readOnly' (see Sections 2.2 and 7 of [RFC7643]) SHALL..."() {
         given: "a POST body with client-chosen values for readOnly attributes"
         String name = "resae71_${uniq()}@test.com"
-        Map payload = [schemas : [USER_SCHEMA], userName: name, id: "client-id-${uniq()}",
-                       meta    : [created: "2001-01-01T00:00:00Z", lastModified: "2001-01-01T00:00:00Z",
-                                  resourceType: "Group", location: "http://example.invalid/Users/x"],
-                       groups  : [[value: "client-group-id", display: "Fake"]]]
+        Map payload = buildUserPayload(userName: name, id: "client-id-${uniq()}".toString(),
+                       meta  : [created: "2001-01-01T00:00:00Z", lastModified: "2001-01-01T00:00:00Z",
+                                resourceType: "Group", location: "http://example.invalid/Users/x"],
+                       groups: [[value: "client-group-id", display: "Fake"]])
 
         when:
         Response response = scimRequestQuiet().body(JsonOutput.toJson(payload)).post("/Users")
@@ -167,10 +167,12 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     def "RFC7644-3.3-972658: Attributes whose mutability is 'readWrite' (see Section 2.2 of [RFC7643]) and that are omitted from the..."() {
         given: "a user created with only the required attributes"
         String name = "res9726_${uniq()}@test.com"
+        Map payload = buildUserPayload(userName: name)
+        Set<String> sentKeys = payload.keySet().collect { it.toString().toLowerCase(Locale.ROOT) } as Set<String>
 
         when:
         Response response = scimRequestQuiet()
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: name])).post("/Users")
+            .body(JsonOutput.toJson(payload)).post("/Users")
         if (response.statusCode() == 201) createdUserIds << response.jsonPath().getString("id")
 
         then: "omitted readWrite attributes are accepted as not asserted and the stored state matches the response"
@@ -179,7 +181,13 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         assert get.statusCode() == 200
         Map<String, Object> getMap = ScimJsonSupport.parseMap(get)
         Map<String, Object> postMap = ScimJsonSupport.parseMap(response)
-        ["displayName", "title", "nickName", "emails", "phoneNumbers", "name"].each { String attr ->
+        List<String> omittedAttrs = ["displayName", "title", "nickName", "emails", "phoneNumbers", "name"].findAll { String attr ->
+            !sentKeys.contains(attr.toLowerCase(Locale.ROOT))
+        }
+        if (omittedAttrs.isEmpty()) {
+            throw new TestAbortedException("All candidate readWrite attributes are required by the target schema; no omitted optional attribute to verify")
+        }
+        for (String attr : omittedAttrs) {
             assert ScimJsonSupport.getLiteralAttribute(getMap, attr) == ScimJsonSupport.getLiteralAttribute(postMap, attr) :
                 "RFC 7644 3.3: non-asserted attribute '${attr}' must be the same in the POST response (${ScimJsonSupport.getLiteralAttribute(postMap, attr)}) and a later GET (${ScimJsonSupport.getLiteralAttribute(getMap, attr)})"
         }
@@ -192,7 +200,7 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     def "RFC7644-3.3-552f22: The service provider MAY assign a default value to non-asserted attributes in the final resource..."() {
         given: "a user created with only the required attributes"
         String name = "res552f_${uniq()}@test.com"
-        Map payload = [schemas: [USER_SCHEMA], userName: name]
+        Map payload = buildUserPayload(userName: name)
 
         when:
         Response response = scimRequestQuiet().body(JsonOutput.toJson(payload)).post("/Users")
@@ -204,7 +212,7 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         then: "any value the server defaulted for a non-asserted attribute is consistent between response and stored resource"
         Set serverManaged = ["id", "meta", "schemas", "groups"] as Set
         List<String> defaulted = body.keySet().findAll { !payload.containsKey(it) && !(it in serverManaged) } as List
-        defaulted.each { String attr ->
+        for (String attr : defaulted) {
             assert stored[attr] == body[attr] : "RFC 7644 3.3: defaulted attribute '${attr}' must be the same in the response and the stored resource"
         }
     }
@@ -213,9 +221,17 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     // Clients that intend to override existing or server-defaulted values for attributes MAY specify "null" for a single-valued attribute or an empty array "[]" for a multi-valued attribute to clear all values.
     @SpecRef("RFC7644-3.3-5fd1bd")
     def "RFC7644-3.3-5fd1bd: Clients that intend to override existing or server-defaulted values for attributes MAY specify 'null' for..."() {
-        given: "a POST that clears attributes with null and an empty array"
+        given: "a POST that clears optional attributes with null and an empty array"
         String name = "res5fd1_${uniq()}@test.com"
-        Map payload = [schemas: [USER_SCHEMA], userName: name, title: null, nickName: null, phoneNumbers: [], emails: []]
+        List<String> optionalSingle = findOptionalUserAttributes(["title", "nickName"])
+        List<String> optionalMulti = findOptionalUserAttributes(["phoneNumbers", "emails"])
+        if (optionalSingle.isEmpty() && optionalMulti.isEmpty()) {
+            throw new TestAbortedException("Server has no optional readWrite title, nickName, phoneNumbers, or emails attributes to test clearing with null or []")
+        }
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: name])
+        optionalSingle.each { overrides[it] = null }
+        optionalMulti.each { overrides[it] = [] }
+        Map payload = buildUserPayload(overrides)
 
         when:
         Response response = scimRequestQuiet().body(JsonOutput.toJson(payload)).post("/Users")
@@ -224,10 +240,12 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         then: "the request succeeds and the attributes carry no values"
         assert response.statusCode() == 201 : "RFC 7644 3.3: null / [] in POST must be accepted (201) but was ${response.statusCode()}"
         Map stored = scimRequest().get("/Users/${response.jsonPath().getString('id')}").jsonPath().getMap("")
-        assert stored.title == null : "RFC 7644 3.3: title specified as null must have no value but was ${stored.title}"
-        assert stored.nickName == null : "RFC 7644 3.3: nickName specified as null must have no value but was ${stored.nickName}"
-        assert !stored.phoneNumbers : "RFC 7644 3.3: phoneNumbers specified as [] must have no values but was ${stored.phoneNumbers}"
-        assert !stored.emails : "RFC 7644 3.3: emails specified as [] must have no values but was ${stored.emails}"
+        for (String attr : optionalSingle) {
+            assert stored[attr] == null : "RFC 7644 3.3: ${attr} specified as null must have no value but was ${stored[attr]}"
+        }
+        for (String attr : optionalMulti) {
+            assert !stored[attr] : "RFC 7644 3.3: ${attr} specified as [] must have no values but was ${stored[attr]}"
+        }
     }
 
     // RFC 7644 section 3.3 (Creating Resources), MUST, lines 601-602
@@ -381,7 +399,7 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
 
         when: "PUT is used to create a group at a client-chosen URI"
         Response put = scimRequest()
-            .body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], id: fakeId, displayName: name]))
+            .body(JsonOutput.toJson(buildGroupPayload(id: fakeId, displayName: name)))
             .put("/Groups/${fakeId}")
         if (put.statusCode() in [200, 201]) {
             String newId = put.jsonPath().getString("id")
@@ -487,12 +505,27 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
     // Clients that want to override a server's defaults MAY specify "null" for a single-valued attribute, or an empty array "[]" for a multi-valued attribute, to clear all values.
     @SpecRef("RFC7644-3.5.1-ddbaf9")
     def "RFC7644-3.5.1-ddbaf9: Clients that want to override a server's defaults MAY specify 'null' for a single-valued attribute, or an..."() {
-        given: "a user with values in a single-valued and a multi-valued attribute"
-        String id = createFullUser(title: "To Clear").jsonPath().getString("id")
+        given: "a user with values in an optional single-valued and an optional multi-valued attribute"
+        List<String> optionalSingle = findOptionalUserAttributes(["title", "nickName", "displayName"])
+        String singleAttr = optionalSingle ? optionalSingle[0] : null
+        List<String> optionalMulti = findOptionalUserAttributes(["emails", "phoneNumbers"])
+        String multiAttr = optionalMulti ? optionalMulti[0] : null
+        if (singleAttr == null && multiAttr == null) {
+            throw new TestAbortedException("Server has no optional readWrite title, nickName, displayName, emails, or phoneNumbers attributes to test clearing with null or [] on PUT")
+        }
+        Map<String, Object> extra = new LinkedHashMap<>()
+        if (singleAttr != null) extra[singleAttr] = "To Clear"
+        if ("phoneNumbers".equalsIgnoreCase(multiAttr)) extra[multiAttr] = [[value: "+1-555-555-0199", type: "work"]]
+        String id = createFullUser(extra).jsonPath().getString("id")
         Map body = scimRequest().get("/Users/${id}").jsonPath().getMap("")
-        assert body.title && body.emails
-        body.title = null
-        body.emails = []
+        if (singleAttr != null) {
+            assert body[singleAttr]
+            body[singleAttr] = null
+        }
+        if (multiAttr != null) {
+            assert body[multiAttr]
+            body[multiAttr] = []
+        }
 
         when:
         Response put = scimRequest().body(JsonOutput.toJson(body)).put("/Users/${id}")
@@ -500,8 +533,12 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         then:
         assert put.statusCode() == 200 : "RFC 7644 3.5.1: PUT with null / [] must return 200 but was ${put.statusCode()}"
         Map stored = scimRequest().get("/Users/${id}").jsonPath().getMap("")
-        assert stored.title == null : "RFC 7644 3.5.1: title set to null must be cleared but was ${stored.title}"
-        assert !stored.emails : "RFC 7644 3.5.1: emails set to [] must be cleared but was ${stored.emails}"
+        if (singleAttr != null) {
+            assert stored[singleAttr] == null : "RFC 7644 3.5.1: ${singleAttr} set to null must be cleared but was ${stored[singleAttr]}"
+        }
+        if (multiAttr != null) {
+            assert !stored[multiAttr] : "RFC 7644 3.5.1: ${multiAttr} set to [] must be cleared but was ${stored[multiAttr]}"
+        }
     }
 
     // RFC 7644 section 3.5.1 (Replacing with PUT), MUST, lines 1659-1661
@@ -568,8 +605,8 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
 
         when: "PUT supplies members for the first time"
         Response put = scimRequest()
-            .body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: group.jsonPath().getString("displayName"),
-                                     members: [[value: userId]]]))
+            .body(JsonOutput.toJson(buildGroupPutPayload(group, [displayName: group.jsonPath().getString("displayName"),
+                                     members: [[value: userId]]])))
             .put("/Groups/${groupId}")
 
         then: "the new values are applied"

@@ -27,7 +27,7 @@ class Rfc7644VersioningImplicitSpec extends ScimBaseSpec {
             "RFC 7644 3.14: created resource has no ETag header"
 
         Response putResp = scimRequest()
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, displayName: "C8 ETag Delete Updated"]))
+            .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "C8 ETag Delete Updated"])))
             .put("/Users/${id}")
         assert putResp.statusCode() == 200 :
             "Setup: PUT /Users/${id} must return 200 but was ${putResp.statusCode()}: ${putResp.asString()?.take(200)}"

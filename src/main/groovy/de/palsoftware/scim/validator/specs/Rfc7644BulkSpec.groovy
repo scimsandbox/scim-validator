@@ -94,7 +94,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String current = cur.jsonPath().getString("meta.version") ?: cur.header("ETag")
         assert current : "server supports ETags but the user has neither meta.version nor an ETag header"
         List ops = [
-            [method: "PUT", path: "/Users/${uid}", version: stale, data: [schemas: [USER_SCHEMA], userName: un, title: "stale-put"]],
+            [method: "PUT", path: "/Users/${uid}", version: stale, data: userPutData(cr, un, [title: "stale-put"])],
             [method: "DELETE", path: "/Users/${uid}", version: stale]
         ]
         if (isPatchSupported()) {
@@ -111,7 +111,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         assert after.statusCode() == 200 : "RFC 7644 3.7: a DELETE with a stale version must not delete the resource (GET ${after.statusCode()})"
         assert after.jsonPath().getString("title") == "orig" : "RFC 7644 3.7: operations with a stale version must not modify the resource, title is '${after.jsonPath().getString('title')}'"
         Response ok = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
-            [method: "PUT", path: "/Users/${uid}", version: current, data: [schemas: [USER_SCHEMA], userName: un, title: "fresh-put"]]]])
+            [method: "PUT", path: "/Users/${uid}", version: current, data: userPutData(cr, un, [title: "fresh-put"])]]])
         assert ok.statusCode() == 200
         assert (ok.jsonPath().getList("Operations")[0].status as String) == "200" : "RFC 7644 3.7: PUT with the current version must succeed but was ${ok.body().asString().take(300)}"
         assert scimRequestQuiet().get("/Users/${uid}").jsonPath().getString("title") == "fresh-put"
@@ -130,7 +130,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String idB = cr.jsonPath().getString("id")
         Map post = postOp("np1", uA)
         post.remove("path")
-        Map put = [method: "PUT", data: [schemas: [USER_SCHEMA], userName: uB, title: "nopath"]]
+        Map put = [method: "PUT", data: userData(uB, [title: "nopath"])]
         Map del = [method: "DELETE"]
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [post, put, del]])
         trackBulk(r)
@@ -189,9 +189,9 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String ghost = UUID.randomUUID().toString()
         List ops = [
             postOp("loc1", "w12loc_new_${sfx}"),
-            [method: "PUT", path: "/Users/${putId}", data: [schemas: [USER_SCHEMA], userName: "w12loc_put_${sfx}", title: "t"]],
+            [method: "PUT", path: "/Users/${putId}", data: userPutData(putUser, "w12loc_put_${sfx}", [title: "t"])],
             [method: "DELETE", path: "/Users/${delId}"],
-            [method: "PUT", path: "/Users/${ghost}", data: [schemas: [USER_SCHEMA], userName: "w12loc_ghost_${sfx}"]],
+            [method: "PUT", path: "/Users/${ghost}", data: userData("w12loc_ghost_${sfx}")],
             postOp("loc2", "w12loc_new_${sfx}")
         ]
         List<String> expectedSuffix = [null, "/Users/${putId}", "/Users/${delId}", "/Users/${ghost}", null]
@@ -229,7 +229,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         List ops = [
             [method: "DELETE", path: "/Users/${UUID.randomUUID()}"],
             postOp("rb1", "w12body_dup_${sfx}"),
-            [method: "PUT", path: "/Users/${UUID.randomUUID()}", data: [schemas: [USER_SCHEMA], userName: "w12body_g_${sfx}"]],
+            [method: "PUT", path: "/Users/${UUID.randomUUID()}", data: userData("w12body_g_${sfx}")],
             [method: "FOO", path: "/Users/${UUID.randomUUID()}"]
         ]
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: ops])
@@ -431,12 +431,12 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String yId = yr.jsonPath().getString("id")
         String groupName = "w12ord_g_${sfx}"
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
-            [method: "PUT", path: "/Users/${xId}", data: [schemas: [USER_SCHEMA], userName: "w12ord_x_${sfx}", title: "first"]],
-            [method: "PUT", path: "/Users/${xId}", data: [schemas: [USER_SCHEMA], userName: "w12ord_x_${sfx}", title: "second"]],
-            [method: "PUT", path: "/Users/${yId}", data: [schemas: [USER_SCHEMA], userName: "w12ord_y_${sfx}", title: "before-delete"]],
+            [method: "PUT", path: "/Users/${xId}", data: userPutData(xr, "w12ord_x_${sfx}", [title: "first"])],
+            [method: "PUT", path: "/Users/${xId}", data: userPutData(xr, "w12ord_x_${sfx}", [title: "second"])],
+            [method: "PUT", path: "/Users/${yId}", data: userPutData(yr, "w12ord_y_${sfx}", [title: "before-delete"])],
             [method: "DELETE", path: "/Users/${yId}"],
             postOp("ordU", "w12ord_n_${sfx}"),
-            [method: "POST", path: "/Groups", bulkId: "ordG", data: [schemas: [GROUP_SCHEMA], displayName: groupName, members: [[value: "bulkId:ordU", type: "User"]]]]]])
+            [method: "POST", path: "/Groups", bulkId: "ordG", data: groupData(groupName, [members: [[value: "bulkId:ordU", type: "User"]]])]]])
         trackBulk(r)
         assert r.statusCode() == 200
         List<Map> res = r.jsonPath().getList("Operations")
@@ -481,7 +481,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String gn = "w12ref_g_${sfx}"
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
             postOp("qwerty", un),
-            [method: "POST", path: "/Groups", bulkId: "grp", data: [schemas: [GROUP_SCHEMA], displayName: gn, members: [[value: "bulkId:qwerty", type: "User"]]]]]])
+            [method: "POST", path: "/Groups", bulkId: "grp", data: groupData(gn, [members: [[value: "bulkId:qwerty", type: "User"]]])]]])
         trackBulk(r)
         assert r.statusCode() == 200
         List<Map> res = r.jsonPath().getList("Operations")
@@ -505,9 +505,9 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String ENT = ENTERPRISE_USER_SCHEMA
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
             postOp("mgr", "w12ext_m_${sfx}"),
-            [method: "POST", path: "/Users", bulkId: "emp", data: [
-                schemas: [USER_SCHEMA, ENT], userName: "w12ext_e_${sfx}",
-                (ENT): [manager: [value: "bulkId:mgr"]]]]]])
+            [method: "POST", path: "/Users", bulkId: "emp", data: userData("w12ext_e_${sfx}", [
+                schemas: [USER_SCHEMA, ENT],
+                (ENT): [manager: [value: "bulkId:mgr"]]])]]])
         trackBulk(r)
         assert r.statusCode() == 200
         List<Map> res = r.jsonPath().getList("Operations")
@@ -537,7 +537,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String delId = delU.jsonPath().getString("id")
         List ops = [
             postOp("all1", "w12all_new_${sfx}"),
-            [method: "PUT", path: "/Users/${putId}", data: [schemas: [USER_SCHEMA], userName: "w12all_put_${sfx}", title: "t"]],
+            [method: "PUT", path: "/Users/${putId}", data: userPutData(putU, "w12all_put_${sfx}", [title: "t"])],
             [method: "DELETE", path: "/Users/${UUID.randomUUID()}"],
             postOp("all2", "w12all_dup_${sfx}"),
             [method: "DELETE", path: "/Users/${delId}"]
@@ -569,7 +569,7 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         String g3 = UUID.randomUUID().toString()
         List ops = [
             [method: "DELETE", path: "/Users/${g1}"],
-            [method: "PUT", path: "/Users/${g2}", data: [schemas: [USER_SCHEMA], userName: "w12floc_ghost_${sfx}"]],
+            [method: "PUT", path: "/Users/${g2}", data: userData("w12floc_ghost_${sfx}")],
             postOp("fl1", "w12floc_dup_${sfx}")
         ]
         List<String> expectedSuffix = ["/Users/${g1}", "/Users/${g2}", null]
@@ -622,8 +622,8 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
         if (s1.statusCode() == 201) createdUserIds << s1.jsonPath().getString("id")
         single << (s1.statusCode() as String)
         ops << postOp("cd1", "w12code_newB_${sfx}")
-        single << (scimRequestQuiet().body(JsonOutput.toJson(userData("w12code_putS_${sfx}", [title: "t"]))).put("/Users/${putSid}").statusCode() as String)
-        ops << [method: "PUT", path: "/Users/${putBid}", data: userData("w12code_putB_${sfx}", [title: "t"])]
+        single << (scimRequestQuiet().body(JsonOutput.toJson(userPutData(putS, "w12code_putS_${sfx}", [title: "t"]))).put("/Users/${putSid}").statusCode() as String)
+        ops << [method: "PUT", path: "/Users/${putBid}", data: userPutData(putB, "w12code_putB_${sfx}", [title: "t"])]
         single << (scimRequestQuiet().delete("/Users/${delSid}").statusCode() as String)
         ops << [method: "DELETE", path: "/Users/${delBid}"]
         single << (scimRequestQuiet().delete("/Users/${UUID.randomUUID()}").statusCode() as String)
@@ -757,9 +757,21 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
     }
 
     private Map userData(String userName, Map more = [:]) {
-        Map m = [schemas: [USER_SCHEMA], userName: userName]
-        m.putAll(more)
-        return m
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
+        if (more != null) overrides.putAll(more)
+        return buildUserPayload(overrides)
+    }
+
+    private Map userPutData(Object existingOrId, String userName, Map more = [:]) {
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
+        if (more != null) overrides.putAll(more)
+        return buildUserPutPayload(existingOrId, overrides)
+    }
+
+    private Map groupData(String displayName, Map more = [:]) {
+        Map<String, Object> overrides = new LinkedHashMap<>([displayName: displayName])
+        if (more != null) overrides.putAll(more)
+        return buildGroupPayload(overrides)
     }
 
     private Map postOp(String bulkId, String userName, Map more = [:]) {
@@ -833,8 +845,8 @@ class Rfc7644BulkSpec extends ScimBaseSpec {
     private Map runCircularGroups() {
         String sfx = uniq()
         Response r = postBulk([schemas: [BULK_REQUEST_SCHEMA], Operations: [
-            [method: "POST", path: "/Groups", bulkId: "qwerty", data: [schemas: [GROUP_SCHEMA], displayName: "w12circ_a_${sfx}", members: [[type: "Group", value: "bulkId:ytrewq"]]]],
-            [method: "POST", path: "/Groups", bulkId: "ytrewq", data: [schemas: [GROUP_SCHEMA], displayName: "w12circ_b_${sfx}", members: [[type: "Group", value: "bulkId:qwerty"]]]]]])
+            [method: "POST", path: "/Groups", bulkId: "qwerty", data: groupData("w12circ_a_${sfx}", [members: [[type: "Group", value: "bulkId:ytrewq"]]])],
+            [method: "POST", path: "/Groups", bulkId: "ytrewq", data: groupData("w12circ_b_${sfx}", [members: [[type: "Group", value: "bulkId:qwerty"]]])]]])
         trackBulk(r)
         Map out = [name: "groups"]
         if (r.statusCode() == 409) {

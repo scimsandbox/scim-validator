@@ -51,10 +51,9 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
 
         and: "none of them is accepted for creating a resource"
         weak.each { String header ->
-            Response r = scimRequestAnonymous().header("Authorization", header).body(JsonOutput.toJson([
-                schemas : [USER_SCHEMA],
-                userName: "w7_weak_${UUID.randomUUID().toString().substring(0, 8)}@test.com"
-            ])).post("/Users")
+            Response r = scimRequestAnonymous().header("Authorization", header).body(JsonOutput.toJson(buildUserPayload(
+                userName: "w7_weak_${UUID.randomUUID().toString().substring(0, 8)}@test.com".toString()
+            ))).post("/Users")
             trackUserIfCreated(r)
             assert r.statusCode() == 401 : "RFC 7644 2: weak credential '${header}' must not be accepted for create, status ${r.statusCode()}"
         }
@@ -93,7 +92,7 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
         Response created = createUser(userName: userName)
         assert created.statusCode() == 201 : "RFC 7644 2: authenticated client must be authorized to create, status ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
-        String updatePayload = JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, displayName: "Unauthorized Update"])
+        String updatePayload = JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, displayName: "Unauthorized Update"]))
 
         when: "the authenticated client retrieves the User, while unauthenticated and wrongly authenticated clients attempt retrieve, update, and delete"
         Response read = scimRequest().get("/Users/${id}")
@@ -120,7 +119,7 @@ class Rfc7644AuthSpec extends ScimBaseSpec {
     def "RFC7644-2.2-59c61f: In some SCIM deployments, it MAY be acceptable to permit unauthenticated (anonymous) requests -- for..."() {
         when: "an anonymous client sends a Create request"
         String userName = "w7_anon_${UUID.randomUUID().toString().substring(0, 8)}@test.com"
-        Response response = scimRequestAnonymous().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName])).post("/Users")
+        Response response = scimRequestAnonymous().body(JsonOutput.toJson(buildUserPayload(userName: userName))).post("/Users")
         if (response.statusCode() == 201) {
             String id = response.jsonPath().getString("id")
             if (id) createdUserIds << id

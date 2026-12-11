@@ -171,13 +171,13 @@ class Rfc7644FormatsSpec extends ScimBaseSpec {
         when: "the attributes parameter is used on POST, GET, PUT and PATCH (every operation that returns the resource)"
         String name2 = "w13proj-${UUID.randomUUID().toString().substring(0, 8)}@test.com"
         Response post = scimRequest().queryParam("attributes", "userName")
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: name2, displayName: "W13 Post", title: "T", active: true,
-                                     emails: [[value: name2, type: "work", primary: true]]]))
+            .body(JsonOutput.toJson(buildUserPayload(userName: name2, displayName: "W13 Post", title: "T", active: true,
+                                     emails: [[value: name2, type: "work", primary: true]])))
             .post("/Users")
         if (post.statusCode() == 201) createdUserIds << post.jsonPath().getString("id")
         Response get = scimRequest().queryParam("attributes", "userName").get("/Users/${id}")
         Response put = scimRequest().queryParam("attributes", "userName")
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: u.userName, displayName: "W13 Put", title: "Put title", active: true]))
+            .body(JsonOutput.toJson(buildUserPutPayload(id, [userName: u.userName, displayName: "W13 Put", title: "Put title", active: true])))
             .put("/Users/${id}")
         Response patch = isPatchSupported() ? scimRequest().queryParam("attributes", "userName")
             .body(JsonOutput.toJson(buildPatchOp([[op: "replace", path: "title", value: "Patched title"]])))
@@ -351,7 +351,7 @@ class Rfc7644FormatsSpec extends ScimBaseSpec {
 
     /** POST a user whose body is written as raw UTF-8 bytes, then GET it back. */
     private Map utf8RoundTrip(String contentType, String userName) {
-        byte[] body = RAW_UTF8_JSON.toJson([schemas: [USER_SCHEMA], userName: userName]).getBytes(StandardCharsets.UTF_8)
+        byte[] body = RAW_UTF8_JSON.toJson(buildUserPayload(userName: userName)).getBytes(StandardCharsets.UTF_8)
         assert body.length > userName.length() : "test bug: the request body must contain multi-byte UTF-8 sequences"
         Response create = scimRequest().contentType(contentType).body(body).post("/Users")
         String id = create.statusCode() == 201 ? create.jsonPath().getString("id") : null

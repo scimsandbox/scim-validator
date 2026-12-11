@@ -29,7 +29,7 @@ class Rfc9967ServiceProviderConfigSpec extends Rfc9967BaseSpec {
         when: "an asynchronous request is probed"
         String probeName = uniqueUserName()
         asyncUserNames << probeName
-        Response probe = asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: probeName])
+        Response probe = asyncRequest("POST", "/Users", buildUserPayload(userName: probeName))
         trackSyncResponse(probe)
 
         then: "the advertised configuration matches the behavior"

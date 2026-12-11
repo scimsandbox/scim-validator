@@ -514,24 +514,40 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     private static void detectAdditionalCapabilities(RuntimeState currentState) {
-        // Detect enterprise user extension via /ResourceTypes/User or /Schemas
+        loadSchemaMetadata(currentState)
+
+        // Detect enterprise user extension via cached User ResourceType, /ResourceTypes/User, or /Schemas
         try {
-            Response rtResp = scimRequestQuiet().get("/ResourceTypes/User")
-            if (rtResp.statusCode() == 200) {
-                def extensions = rtResp.jsonPath().getList("schemaExtensions.schema")
-                if (extensions != null && extensions.contains(ENTERPRISE_USER_SCHEMA)) {
+            Map<String, Object> userRt = currentState.resourceTypesByName.get("User")
+            if (userRt != null) {
+                List<String> extensions = ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "User")
+                if (extensions.any { ENTERPRISE_USER_SCHEMA.equalsIgnoreCase(it) }) {
                     currentState.enterpriseState = CapabilityState.SUPPORTED
                 } else {
                     currentState.enterpriseState = CapabilityState.UNSUPPORTED
                 }
             } else {
-                Response schemaResp = scimRequestQuiet().get("/Schemas/${ENTERPRISE_USER_SCHEMA}")
-                if (schemaResp.statusCode() == 200) {
-                    currentState.enterpriseState = CapabilityState.SUPPORTED
-                } else if (schemaResp.statusCode() == 404) {
-                    currentState.enterpriseState = CapabilityState.UNSUPPORTED
+                Response rtResp = scimRequestQuiet().get("/ResourceTypes/User")
+                if (rtResp.statusCode() == 200) {
+                    Object parsed = rtResp.jsonPath().get("")
+                    Object rawExts = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "schemaExtensions") : null
+                    List<String> extensions = (rawExts instanceof List)
+                        ? (rawExts as List).findAll { it instanceof Map }.collect { ScimSchemaSupport.getIgnoreCase((Map) it, "schema")?.toString()?.trim() }.findAll { it }
+                        : []
+                    if (extensions.any { ENTERPRISE_USER_SCHEMA.equalsIgnoreCase(it) }) {
+                        currentState.enterpriseState = CapabilityState.SUPPORTED
+                    } else {
+                        currentState.enterpriseState = CapabilityState.UNSUPPORTED
+                    }
                 } else {
-                    currentState.enterpriseState = CapabilityState.UNKNOWN
+                    Response schemaResp = scimRequestQuiet().get("/Schemas/${ENTERPRISE_USER_SCHEMA}")
+                    if (schemaResp.statusCode() == 200) {
+                        currentState.enterpriseState = CapabilityState.SUPPORTED
+                    } else if (schemaResp.statusCode() == 404) {
+                        currentState.enterpriseState = CapabilityState.UNSUPPORTED
+                    } else {
+                        currentState.enterpriseState = CapabilityState.UNKNOWN
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -555,6 +571,140 @@ abstract class ScimBaseSpec extends Specification {
             }
         } catch (Exception ignored) {
             currentState.searchState = CapabilityState.UNKNOWN
+        }
+    }
+
+    /**
+     * Load and cache /ResourceTypes and /Schemas definitions once per validator run
+     * so resource payload helpers can automatically honor required attributes and extensions.
+     */
+    protected static void loadSchemaMetadata(RuntimeState currentState) {
+        if (currentState.schemaMetadataLoaded) {
+            return
+        }
+        try {
+            Response rtListResp = scimRequestQuiet().get("/ResourceTypes")
+            if (rtListResp.statusCode() == 200) {
+                Object parsed = rtListResp.jsonPath().get("")
+                Object resources = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "Resources") : null
+                if (resources instanceof List) {
+                    (resources as List).each { Object item ->
+                        if (item instanceof Map) {
+                            registerResourceType(currentState, (Map<String, Object>) item)
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort discovery; fall back to individual ResourceType endpoints below
+        }
+
+        for (String rtName : ["User", "Group"]) {
+            if (currentState.resourceTypesByName.get(rtName) != null) {
+                continue
+            }
+            try {
+                Response singleRt = scimRequestQuiet().get("/ResourceTypes/${rtName}")
+                if (singleRt.statusCode() == 200) {
+                    Object parsed = singleRt.jsonPath().get("")
+                    if (parsed instanceof Map) {
+                        registerResourceType(currentState, (Map<String, Object>) parsed)
+                    }
+                }
+            } catch (Exception ignored) {
+                // Best-effort discovery
+            }
+        }
+
+        try {
+            Response schemasResp = scimRequestQuiet().get("/Schemas")
+            if (schemasResp.statusCode() == 200) {
+                Object parsed = schemasResp.jsonPath().get("")
+                Object resources = (parsed instanceof Map) ? ScimSchemaSupport.getIgnoreCase((Map) parsed, "Resources") : null
+                if (resources instanceof List) {
+                    (resources as List).each { Object item ->
+                        if (item instanceof Map) {
+                            registerSchemaDefinition(currentState, (Map<String, Object>) item)
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort discovery; fall back to individual schema endpoints below
+        }
+
+        Set<String> neededSchemaIds = new LinkedHashSet<>([USER_SCHEMA, GROUP_SCHEMA])
+        neededSchemaIds.addAll(ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "User"))
+        neededSchemaIds.addAll(ScimSchemaSupport.allSchemaExtensions(currentState.resourceTypesByName, "Group"))
+        neededSchemaIds.each { String schemaId ->
+            fetchSchemaIfMissing(currentState, schemaId)
+        }
+
+        currentState.schemaMetadataLoaded = true
+    }
+
+    private static void fetchSchemaIfMissing(RuntimeState currentState, String schemaId) {
+        if (!hasText(schemaId)) {
+            return
+        }
+        String trimmed = schemaId.trim()
+        if (ScimSchemaSupport.findSchema(currentState.schemasById, trimmed) != null) {
+            return
+        }
+        String normalizedKey = trimmed.toLowerCase(Locale.ROOT)
+        if (!currentState.attemptedSchemaIds.add(normalizedKey)) {
+            return
+        }
+        try {
+            Response singleSchema = scimRequestQuiet().get("/Schemas/${trimmed}")
+            if (singleSchema.statusCode() == 200) {
+                Object parsed = singleSchema.jsonPath().get("")
+                if (parsed instanceof Map) {
+                    registerSchemaDefinition(currentState, (Map<String, Object>) parsed)
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort discovery
+        }
+    }
+
+    protected static void ensureSchemasLoadedForPayload(RuntimeState currentState, Map<?, ?> payload) {
+        if (payload == null) {
+            return
+        }
+        Object rawSchemas = ScimSchemaSupport.getIgnoreCase(payload, "schemas")
+        if (rawSchemas instanceof List) {
+            (rawSchemas as List).each { Object entry ->
+                if (entry != null) {
+                    fetchSchemaIfMissing(currentState, entry.toString())
+                }
+            }
+        }
+    }
+
+    private static void registerResourceType(RuntimeState currentState, Map<String, Object> rt) {
+        String name = ScimSchemaSupport.getIgnoreCase(rt, "name")?.toString()?.trim()
+        String endpoint = ScimSchemaSupport.getIgnoreCase(rt, "endpoint")?.toString()?.trim()?.replaceFirst("^/", "")
+        if ("User".equalsIgnoreCase(name) || "Users".equalsIgnoreCase(endpoint)) {
+            currentState.resourceTypesByName.put("User", rt)
+        } else if ("Group".equalsIgnoreCase(name) || "Groups".equalsIgnoreCase(endpoint)) {
+            currentState.resourceTypesByName.put("Group", rt)
+        } else if (hasText(name)) {
+            currentState.resourceTypesByName.put(name, rt)
+        }
+    }
+
+    private static void registerSchemaDefinition(RuntimeState currentState, Map<String, Object> schema) {
+        String id = ScimSchemaSupport.getIgnoreCase(schema, "id")?.toString()?.trim()
+        if (hasText(id)) {
+            currentState.schemasById.put(id, schema)
+        }
+    }
+
+    protected static void ensureSchemaMetadataLoaded() {
+        RuntimeState currentState = state()
+        if (!currentState.schemaMetadataLoaded) {
+            loadSchemaMetadata(currentState)
         }
     }
 
@@ -700,28 +850,306 @@ abstract class ScimBaseSpec extends Specification {
         CapabilityState cursorPaginationState = CapabilityState.UNKNOWN
         CapabilityState asyncState = CapabilityState.UNKNOWN
         String asyncRequestMode
+        boolean schemaMetadataLoaded
+        Map<String, Map<String, Object>> schemasById = new LinkedHashMap<>()
+        Map<String, Map<String, Object>> resourceTypesByName = new LinkedHashMap<>()
+        Set<String> attemptedSchemaIds = new LinkedHashSet<>()
     }
 
     /**
-     * Create a minimal SCIM User and return the response.
+     * Check whether the target server's User schema declares the given attribute (or sub-attribute)
+     * as client-required ({@code required: true} and not {@code readOnly}).
+     */
+    protected boolean isUserAttrRequired(String... pathSegments) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.isAttributeRequired(state().schemasById, USER_SCHEMA, pathSegments)
+    }
+
+    /**
+     * Check whether the target server's Group schema declares the given attribute (or sub-attribute)
+     * as client-required ({@code required: true} and not {@code readOnly}).
+     */
+    protected boolean isGroupAttrRequired(String... pathSegments) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.isAttributeRequired(state().schemasById, GROUP_SCHEMA, pathSegments)
+    }
+
+    /**
+     * Return readWrite, non-required top-level User attributes from {@code candidates}.
+     */
+    protected List<String> findOptionalUserAttributes(List<String> candidates) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.findOptionalWritableAttributes(state().schemasById, USER_SCHEMA, candidates)
+    }
+
+    /**
+     * Return readWrite, non-required sub-attributes of {@code complexAttrName} on the User schema.
+     */
+    protected List<String> findOptionalUserSubAttributes(String complexAttrName, List<String> candidates) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.findOptionalWritableSubAttributes(state().schemasById, USER_SCHEMA, complexAttrName, candidates)
+    }
+
+    /**
+     * Return writable (readWrite or immutable), returned, single-valued string sub-attributes
+     * of {@code complexAttrName} on the User schema.
+     */
+    protected List<String> findWritableUserSubAttributes(String complexAttrName, List<String> candidates) {
+        ensureSchemaMetadataLoaded()
+        return ScimSchemaSupport.findWritableSubAttributes(state().schemasById, USER_SCHEMA, complexAttrName, candidates)
+    }
+
+    /**
+     * Enrich a User payload map with all writable {@code required: true} attributes and required
+     * schema extensions declared by the target server's {@code /Schemas} and {@code /ResourceTypes}.
+     */
+    protected Map<String, Object> applyRequiredUserAttributes(Map<String, Object> payload,
+                                                              String uniqueSuffix = uniqueTag(),
+                                                              boolean includeRequiredExtensions = true,
+                                                              boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, payload)
+        return ScimSchemaSupport.applyRequiredSchemaAttributes(
+            payload,
+            "User",
+            USER_SCHEMA,
+            currentState.schemasById,
+            currentState.resourceTypesByName,
+            uniqueSuffix,
+            faker,
+            currentState.baseUrl,
+            includeRequiredExtensions,
+            fillComplexSubAttributes
+        )
+    }
+
+    /**
+     * Enrich a Group payload map with all writable {@code required: true} attributes and required
+     * schema extensions declared by the target server's {@code /Schemas} and {@code /ResourceTypes}.
+     */
+    protected Map<String, Object> applyRequiredGroupAttributes(Map<String, Object> payload,
+                                                               String uniqueSuffix = uniqueTag(),
+                                                               boolean includeRequiredExtensions = true,
+                                                               boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, payload)
+        return ScimSchemaSupport.applyRequiredSchemaAttributes(
+            payload,
+            "Group",
+            GROUP_SCHEMA,
+            currentState.schemasById,
+            currentState.resourceTypesByName,
+            uniqueSuffix,
+            faker,
+            currentState.baseUrl,
+            includeRequiredExtensions,
+            fillComplexSubAttributes
+        )
+    }
+
+    /**
+     * Build a minimal schema-compliant SCIM User payload containing {@code schemas}, {@code userName},
+     * any caller-provided overrides, and all target-schema required attributes and extensions.
+     */
+    protected Map<String, Object> buildUserPayload(Map overrides = [:],
+                                                   boolean includeRequiredExtensions = true,
+                                                   boolean fillComplexSubAttributes = true) {
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [USER_SCHEMA])
+        payload.put("userName", "testuser_${uniqueSuffix}_${faker.name().username()}@test.com".toString())
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        return applyRequiredUserAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    /**
+     * Build a schema-compliant SCIM User PUT payload for an existing user ({@code Map}, {@code Response},
+     * or {@code String id}), preserving existing values of {@code immutable} attributes unless explicitly
+     * overridden in {@code overrides}, and synthesizing any remaining required attributes/extensions.
+     */
+    protected Map<String, Object> buildUserPutPayload(Object existingUserOrId,
+                                                      Map overrides = [:],
+                                                      boolean includeRequiredExtensions = true,
+                                                      boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, overrides)
+
+        List<String> extraSchemas = extractSchemaUrns(overrides)
+        Map<String, Object> existingMap = resolveExistingResourceForPut(
+            existingUserOrId, "/Users", "User", USER_SCHEMA, currentState, extraSchemas
+        )
+        if (existingMap != null) {
+            ensureSchemasLoadedForPayload(currentState, existingMap)
+        }
+
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [USER_SCHEMA])
+        String fallbackUserName = (existingMap != null ? ScimSchemaSupport.getIgnoreCase(existingMap, "userName")?.toString() : null)
+            ?: "testuser_${uniqueSuffix}_${faker.name().username()}@test.com".toString()
+        payload.put("userName", fallbackUserName)
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        if (existingMap != null) {
+            ScimSchemaSupport.preserveImmutableValues(
+                payload, existingMap, "User", USER_SCHEMA,
+                currentState.schemasById, currentState.resourceTypesByName, overrides
+            )
+        }
+        return applyRequiredUserAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    /**
+     * Build a minimal schema-compliant SCIM Group payload containing {@code schemas}, {@code displayName},
+     * any caller-provided overrides, and all target-schema required attributes and extensions.
+     */
+    protected Map<String, Object> buildGroupPayload(Map overrides = [:],
+                                                    boolean includeRequiredExtensions = true,
+                                                    boolean fillComplexSubAttributes = true) {
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [GROUP_SCHEMA])
+        payload.put("displayName", "testgroup_${uniqueSuffix}".toString())
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        return applyRequiredGroupAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    /**
+     * Build a schema-compliant SCIM Group PUT payload for an existing group ({@code Map}, {@code Response},
+     * or {@code String id}), preserving existing values of {@code immutable} attributes unless explicitly
+     * overridden in {@code overrides}, and synthesizing any remaining required attributes/extensions.
+     */
+    protected Map<String, Object> buildGroupPutPayload(Object existingGroupOrId,
+                                                       Map overrides = [:],
+                                                       boolean includeRequiredExtensions = true,
+                                                       boolean fillComplexSubAttributes = true) {
+        ensureSchemaMetadataLoaded()
+        RuntimeState currentState = state()
+        ensureSchemasLoadedForPayload(currentState, overrides)
+
+        List<String> extraSchemas = extractSchemaUrns(overrides)
+        Map<String, Object> existingMap = resolveExistingResourceForPut(
+            existingGroupOrId, "/Groups", "Group", GROUP_SCHEMA, currentState, extraSchemas
+        )
+        if (existingMap != null) {
+            ensureSchemasLoadedForPayload(currentState, existingMap)
+        }
+
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [GROUP_SCHEMA])
+        String fallbackDisplayName = (existingMap != null ? ScimSchemaSupport.getIgnoreCase(existingMap, "displayName")?.toString() : null)
+            ?: "testgroup_${uniqueSuffix}".toString()
+        payload.put("displayName", fallbackDisplayName)
+        if (overrides != null) {
+            overrides.each { k, v ->
+                payload.put(k.toString(), v)
+            }
+        }
+        if (existingMap != null) {
+            ScimSchemaSupport.preserveImmutableValues(
+                payload, existingMap, "Group", GROUP_SCHEMA,
+                currentState.schemasById, currentState.resourceTypesByName, overrides
+            )
+        }
+        return applyRequiredGroupAttributes(payload, uniqueSuffix, includeRequiredExtensions, fillComplexSubAttributes)
+    }
+
+    private static List<String> extractSchemaUrns(Map<?, ?> map) {
+        if (map == null) {
+            return []
+        }
+        Object rawSchemas = ScimSchemaSupport.getIgnoreCase(map, "schemas")
+        if (!(rawSchemas instanceof List)) {
+            return []
+        }
+        return (rawSchemas as List).collect { it?.toString()?.trim() }.findAll { hasText(it) }
+    }
+
+    private static Map<String, Object> resolveExistingResourceForPut(Object existingOrId,
+                                                                     String endpoint,
+                                                                     String resourceTypeName,
+                                                                     String coreSchemaUrn,
+                                                                     RuntimeState currentState,
+                                                                     Collection<String> extraSchemaUrns) {
+        if (existingOrId == null) {
+            return null
+        }
+        if (existingOrId instanceof Map) {
+            return (Map<String, Object>) existingOrId
+        }
+        if (existingOrId instanceof Response) {
+            Response resp = (Response) existingOrId
+            if (resp.statusCode() in [200, 201]) {
+                try {
+                    Object parsed = resp.jsonPath().get("")
+                    if (parsed instanceof Map) {
+                        return (Map<String, Object>) parsed
+                    }
+                } catch (Exception ignored) {
+                    return null
+                }
+            }
+            return null
+        }
+        String id = existingOrId.toString()?.trim()
+        if (!hasText(id)) {
+            return null
+        }
+        if (!ScimSchemaSupport.hasWritableImmutableAttributes(
+            resourceTypeName, coreSchemaUrn, currentState.schemasById, currentState.resourceTypesByName, extraSchemaUrns
+        )) {
+            return null
+        }
+        try {
+            Response fetched = scimRequestQuiet().get("${endpoint}/${id}")
+            if (fetched.statusCode() == 200) {
+                Object parsed = fetched.jsonPath().get("")
+                if (parsed instanceof Map) {
+                    return (Map<String, Object>) parsed
+                }
+            }
+        } catch (Exception ignored) {
+            // Best-effort lookup
+        }
+        return null
+    }
+
+    /**
+     * Create a minimal SCIM User (honoring target schema required attributes) and return the response.
      */
     protected Response createUser(Map overrides = [:]) {
         String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
-        Map payload = [
-            schemas : [USER_SCHEMA],
-            userName: overrides.userName ?: "testuser_${uniqueSuffix}_${faker.name().username()}@test.com",
-            emails  : overrides.emails ?: [
-                [value: "user_${uniqueSuffix}@test.com", type: "work", primary: true]
-            ]
-        ]
+        Map<String, Object> payload = new LinkedHashMap<>()
+        payload.put("schemas", [USER_SCHEMA])
+        payload.put("userName", overrides?.userName ?: "testuser_${uniqueSuffix}_${faker.name().username()}@test.com".toString())
+        payload.put("emails", overrides?.emails ?: [
+            [value: "user_${uniqueSuffix}@test.com".toString(), type: "work", primary: true]
+        ])
 
         // 'enterprise' is only meaningful for createFullUser; copying it verbatim would
         // emit a bogus top-level "enterprise" member, so it is filtered here as well.
-        overrides.each { k, v ->
+        overrides?.each { k, v ->
             if (k != 'enterprise') {
-                payload[k] = v
+                payload.put(k.toString(), v)
             }
         }
+
+        applyRequiredUserAttributes(payload, uniqueSuffix)
 
         Response response = scimRequestQuiet()
             .body(JsonOutput.toJson(payload))
@@ -735,14 +1163,14 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     /**
-     * Create a full SCIM User with enterprise extension and return the response.
+     * Create a full SCIM User with enterprise extension (honoring target schema required attributes) and return the response.
      */
     protected Response createFullUser(Map overrides = [:]) {
         String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8)
         String fakeEmail = "work_${uniqueSuffix}@${faker.internet().domainName()}"
         String homeEmail = "home_${uniqueSuffix}@${faker.internet().domainName()}"
 
-        Object explicitInclude = overrides.get("includeEnterprise")
+        Object explicitInclude = overrides?.get("includeEnterprise")
         boolean includeEnterprise = (explicitInclude != null) ?
             Boolean.valueOf(explicitInclude.toString()) :
             (getCapabilityState("enterprise") == CapabilityState.SUPPORTED)
@@ -752,33 +1180,35 @@ abstract class ScimBaseSpec extends Specification {
             schemas << ENTERPRISE_USER_SCHEMA
         }
 
-        Map payload = [
+        Map<String, Object> payload = new LinkedHashMap<>([
             schemas     : schemas,
-            userName    : overrides.userName ?: "fulluser_${uniqueSuffix}_${faker.name().username()}@test.com",
-            displayName : overrides.displayName ?: faker.name().fullName(),
-            active      : overrides.containsKey('active') ? overrides.active : true,
-            name        : overrides.name ?: [
+            userName    : overrides?.userName ?: "fulluser_${uniqueSuffix}_${faker.name().username()}@test.com".toString(),
+            displayName : overrides?.displayName ?: faker.name().fullName(),
+            active      : overrides?.containsKey('active') ? overrides.active : true,
+            name        : overrides?.name ?: [
                 givenName : faker.name().firstName(),
                 familyName: faker.name().lastName()
             ],
-            emails      : overrides.emails ?: [
+            emails      : overrides?.emails ?: [
                 [value: fakeEmail, type: "work", primary: true],
                 [value: homeEmail, type: "home", primary: false]
             ]
-        ]
+        ])
 
         if (includeEnterprise) {
-            payload[ENTERPRISE_USER_SCHEMA] = overrides.enterprise ?: [
+            payload[ENTERPRISE_USER_SCHEMA] = overrides?.enterprise ?: [
                 employeeNumber: faker.number().digits(6),
                 department    : faker.commerce().department()
             ]
         }
 
-        overrides.each { k, v ->
+        overrides?.each { k, v ->
             if (k != 'enterprise' && k != 'schemas' && k != 'includeEnterprise') {
-                payload[k] = v
+                payload.put(k.toString(), v)
             }
         }
+
+        applyRequiredUserAttributes(payload, uniqueSuffix)
 
         Response response = scimRequestQuiet()
             .body(JsonOutput.toJson(payload))
@@ -792,16 +1222,14 @@ abstract class ScimBaseSpec extends Specification {
     }
 
     /**
-     * Create a SCIM Group and return the response.
+     * Create a SCIM Group (honoring target schema required attributes) and return the response.
      */
     protected Response createGroup(String displayName, List<String> memberIds = []) {
-        Map payload = [
-            schemas    : [GROUP_SCHEMA],
-            displayName: displayName
-        ]
+        Map<String, Object> overrides = new LinkedHashMap<>([displayName: displayName])
         if (memberIds) {
-            payload.members = memberIds.collect { [value: it] }
+            overrides.members = memberIds.collect { [value: it] }
         }
+        Map<String, Object> payload = buildGroupPayload(overrides)
 
         Response response = scimRequestQuiet()
             .body(JsonOutput.toJson(payload))
@@ -1140,11 +1568,13 @@ abstract class ScimBaseSpec extends Specification {
         if (attr.resource == "User") {
             return createUser(extra)
         }
-        Map payload = [
-            schemas    : [GROUP_SCHEMA],
+        Map<String, Object> overrides = new LinkedHashMap<>([
             displayName: "${groupPrefix}${uniqueTag('g')}".toString()
-        ]
-        payload.putAll(extra)
+        ])
+        if (extra != null) {
+            overrides.putAll(extra)
+        }
+        Map<String, Object> payload = buildGroupPayload(overrides)
         Response response = scimRequestQuiet()
             .body(JsonOutput.toJson(payload))
             .post("/Groups")

@@ -106,7 +106,7 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
         Response notFound = scimRequest().get("/Users/${UUID.randomUUID()}")
         Response duplicate = createUser(userName: userName)
         Response stale = isEtagSupported() ? scimRequest().header("If-Match", 'W/"w13-stale-version"')
-            .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName])).put("/Users/${id}") : null
+            .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName]))).put("/Users/${id}") : null
 
         then: "each is handled with the status of the table and a SCIM error body"
         assertScimError(badFilter, 400, "invalidFilter")
@@ -128,7 +128,7 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
             throw new TestAbortedException("Server does not support bulk, so errors inside bulk operations cannot be observed")
         }
         String userName = "w13bulk-${UUID.randomUUID().toString().substring(0, 8)}@test.com"
-        Map userData = [schemas: [USER_SCHEMA], userName: userName]
+        Map userData = buildUserPayload(userName: userName)
 
         when: "a bulk request contains a successful create, a duplicate create and a delete of a missing user"
         Response r = scimRequest().body(JsonOutput.toJson([
@@ -165,7 +165,9 @@ class Rfc7644ErrorsSpec extends ScimBaseSpec {
         List<Map> samples = []
         samples << [name: "GET of a missing user", response: scimRequest().get("/Users/${UUID.randomUUID()}")]
         samples << [name: "invalid filter", response: scimRequest().queryParam("filter", "userName bogus \"x\"").get("/Users")]
-        Response missingUserName = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA]])).post("/Users")
+        Map missingUserPayload = buildUserPayload()
+        missingUserPayload.remove("userName")
+        Response missingUserName = scimRequest().body(JsonOutput.toJson(missingUserPayload)).post("/Users")
         trackUserIfCreated(missingUserName)
         samples << [name: "POST without userName", response: missingUserName]
         samples << [name: "request without credentials", response: scimRequestAnonymous().get("/Users")]

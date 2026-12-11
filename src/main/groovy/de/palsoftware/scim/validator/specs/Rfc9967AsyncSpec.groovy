@@ -44,8 +44,8 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
 
         when: "POST, PUT, PATCH and DELETE are sent with Prefer: respond-async"
         Map<String, Response> responses = [
-            POST  : asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: newName]),
-            PUT   : asyncRequest("PUT", "/Users/${target.id}", [schemas: [USER_SCHEMA], userName: target.userName, displayName: "w9967 async put"]),
+            POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
+            PUT   : asyncRequest("PUT", "/Users/${target.id}", buildUserPutPayload(target.id, [userName: target.userName, displayName: "w9967 async put"])),
             PATCH : asyncRequest("PATCH", "/Users/${patchTarget.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 async"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${deleteTarget.id}")
         ]
@@ -89,7 +89,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
                 URI.create(usersUrl),
                 Duration.ofMillis(HTTP_SOCKET_TIMEOUT_MS),
                 headers,
-                JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName])
+                JsonOutput.toJson(buildUserPayload(userName: userName))
             )
             String respBody
             try (InputStream bodyStream = resp.body()) {
@@ -116,7 +116,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
         when: "a fast create is sent with Prefer: respond-async, wait=10"
         String userName = uniqueUserName()
         asyncUserNames << userName
-        Response r = asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: userName], [Prefer: "respond-async, wait=10"])
+        Response r = asyncRequest("POST", "/Users", buildUserPayload(userName: userName), [Prefer: "respond-async, wait=10"])
         trackSyncResponse(r)
 
         then: "the wait preference is honored: the quick request completes normally, or the server reports applying wait"
@@ -140,8 +140,8 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
 
         when: "async requests are sent"
         Map<String, Response> responses = [
-            POST  : asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: newName]),
-            PUT   : asyncRequest("PUT", "/Users/${put.id}", [schemas: [USER_SCHEMA], userName: put.userName, displayName: "w9967 b"]),
+            POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
+            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPutPayload(put.id, [userName: put.userName, displayName: "w9967 b"])),
             PATCH : asyncRequest("PATCH", "/Users/${patch.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 b"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${del.id}")
         ]
@@ -372,7 +372,7 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
         Map existing = syncUser()
 
         when: "an async create with a duplicate userName (uniqueness conflict) is sent"
-        Response r = asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: existing.userName])
+        Response r = asyncRequest("POST", "/Users", buildUserPayload(userName: existing.userName))
         trackSyncResponse(r)
         if (r.statusCode() != 202) {
             throw new TestAbortedException("Server rejected the request synchronously with ${r.statusCode()}; no asynchronous error to check")
@@ -404,8 +404,8 @@ class Rfc9967AsyncSpec extends Rfc9967BaseSpec {
 
         when: "async requests are sent"
         Map<String, Response> responses = [
-            POST  : asyncRequest("POST", "/Users", [schemas: [USER_SCHEMA], userName: newName]),
-            PUT   : asyncRequest("PUT", "/Users/${put.id}", [schemas: [USER_SCHEMA], userName: put.userName, displayName: "w9967 c"]),
+            POST  : asyncRequest("POST", "/Users", buildUserPayload(userName: newName)),
+            PUT   : asyncRequest("PUT", "/Users/${put.id}", buildUserPutPayload(put.id, [userName: put.userName, displayName: "w9967 c"])),
             PATCH : asyncRequest("PATCH", "/Users/${patch.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 c"]]]),
             DELETE: asyncRequest("DELETE", "/Users/${del.id}")
         ]

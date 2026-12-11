@@ -186,10 +186,10 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
     def "RFC7643-2.1-a12b3e: SCIM resources are represented in JSON [RFC7159] format and MUST specify schema via the 'schemas'..."() {
         expect:
         String name = "w1_${uniq()}"
-        Response userResponse = postResource("/Users", [schemas: [USER_SCHEMA], userName: name])
+        Response userResponse = postResource("/Users", buildUserPayload(userName: name))
         assert userResponse.statusCode() == 201 : "RFC 7643 2.1: POST /Users must return 201 but was ${userResponse.statusCode()}"
         String userId = userResponse.jsonPath().getString("id")
-        Response groupResponse = postResource("/Groups", [schemas: [GROUP_SCHEMA], displayName: "w1grp_${uniq()}"])
+        Response groupResponse = postResource("/Groups", buildGroupPayload(displayName: "w1grp_${uniq()}".toString()))
         assert groupResponse.statusCode() == 201 : "RFC 7643 2.1: POST /Groups must return 201 but was ${groupResponse.statusCode()}"
         String groupId = groupResponse.jsonPath().getString("id")
 
@@ -267,8 +267,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         assert !((List) typeSub.canonicalValues).contains(bogus)
 
         when:
-        Response response = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            emails: [[value: "w1_${uniq()}@example.com", type: bogus]]])
+        Response response = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            emails: [[value: "w1_${uniq()}@example.com".toString(), type: bogus]]))
 
         then:
         if (response.statusCode() == 201) {
@@ -356,8 +356,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         expect:
         byte[] bytes = randomBytes(33)
         String encoded = java.util.Base64.getEncoder().encodeToString(bytes)
-        Response created = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            x509Certificates: [[value: encoded]]])
+        Response created = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            x509Certificates: [[value: encoded]]))
         assert created.statusCode() == 201 : "RFC 7643 2.3.6: POST with a base64 binary value must return 201 but was ${created.statusCode()}"
         Map stored = fetchJson("/Users/${created.jsonPath().getString('id')}")
         String returned = stored.x509Certificates?.getAt(0)?.value
@@ -367,8 +367,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
             "RFC 7643 2.3.6: returned binary value '${returned}' does not decode to the bytes sent"
 
         // a value that is not base64 must not end up as a binary attribute value
-        Response invalid = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            x509Certificates: [[value: "not base64!!"]]])
+        Response invalid = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            x509Certificates: [[value: "not base64!!"]]))
         if (invalid.statusCode() == 201) {
             String kept = fetchJson("/Users/${invalid.jsonPath().getString('id')}").x509Certificates?.getAt(0)?.value
             assert kept != null && validBase64(kept) :
@@ -398,8 +398,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
             byte[] bytes = [(byte) 0xfb, (byte) 0xff, (byte) 0xfe, (byte) 0xfa, (byte) 0x01] as byte[]
             String urlSafe = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
             assert urlSafe.contains("-") || urlSafe.contains("_")
-            Response created = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-                x509Certificates: [[value: urlSafe]]])
+            Response created = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+                x509Certificates: [[value: urlSafe]]))
             assert created.statusCode() == 201 : "RFC 7643 2.3.6: base64url value for an attribute declared base64url must be accepted but was ${created.statusCode()}"
             String returned = fetchJson("/Users/${created.jsonPath().getString('id')}").x509Certificates?.getAt(0)?.value
             assert returned != null && java.util.Arrays.equals(java.util.Base64.getUrlDecoder().decode(returned), bytes) :
@@ -414,8 +414,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         expect:
         // "AB" encodes to "QUI=" ; the padding "=" is omitted here
         String unpadded = "QUI"
-        Response created = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            x509Certificates: [[value: unpadded]]])
+        Response created = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            x509Certificates: [[value: unpadded]]))
         assert created.statusCode() in [201, 400] :
             "RFC 7643 2.3.6: unpadded base64 value must either be accepted (201) or rejected per attribute definition (400), got ${created.statusCode()}"
         if (created.statusCode() == 201) {
@@ -436,8 +436,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         expect:
         String photo = "https://example.com/w1_${uniq()}.png"
         String profile = "https://example.com/profile/w1_${uniq()}"
-        Response created = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            profileUrl: profile, photos: [[value: photo, type: "photo"]]])
+        Response created = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            profileUrl: profile, photos: [[value: photo, type: "photo"]]))
         if (created.statusCode() != 201) {
             throw new TestAbortedException("Server does not accept external links in reference attributes (HTTP ${created.statusCode()})")
         }
@@ -577,14 +577,13 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
     def "RFC7643-2.3.8-a84092: Servers and clients MUST NOT require or expect attributes to be in any specific order when an object is..."() {
         expect:
         String suffix = uniq()
-        Map payload = [
-            schemas    : [USER_SCHEMA],
-            userName   : "w1order_${suffix}",
-            displayName: "W1 Order ${suffix}",
+        Map payload = buildUserPayload([
+            userName   : "w1order_${suffix}".toString(),
+            displayName: "W1 Order ${suffix}".toString(),
             name       : [formatted: "A B", familyName: "B", givenName: "A"],
-            emails     : [[value: "w1order_${suffix}@example.com", type: "work", primary: true]],
+            emails     : [[value: "w1order_${suffix}@example.com".toString(), type: "work", primary: true]],
             active     : true
-        ]
+        ])
         Response created = postResource("/Users", (Map) reverseKeys(payload))
         assert created.statusCode() == 201 : "RFC 7643 2.3.8: POST with attributes in reverse order must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
@@ -624,8 +623,8 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
             "RFC 7643 2.3.8: complex attributes must not contain complex sub-attributes but found: ${offenders}"
 
         // a client cannot introduce such nesting either
-        Response response = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}",
-            name: [givenName: [nested: "value"]]])
+        Response response = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(),
+            name: [givenName: [nested: "value"]]))
         if (response.statusCode() == 201) {
             Map stored = fetchJson("/Users/${response.jsonPath().getString('id')}")
             assert !(stored.name?.givenName instanceof Map) :
@@ -715,7 +714,7 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
                            [value: "+15550100002", type: "home", primary: true]]
         ]
         for (String attr : payloads.keySet()) {
-            Response response = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}", (attr): payloads[attr]])
+            Response response = postResource("/Users", buildUserPayload(userName: "w1_${uniq()}".toString(), (attr): payloads[attr]))
             if (response.statusCode() == 201) {
                 Map stored = fetchJson("/Users/${response.jsonPath().getString('id')}")
                 long primaries = ((List<Map>) stored[attr] ?: []).count { it.primary == true }
@@ -882,29 +881,46 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
     def "RFC7643-2.5-80adb5: Unassigned attributes, the null value, or an empty array (in the case of a multi-valued attribute) SHALL..."() {
         expect:
         String prefix = "w1eq_${uniq()}"
-        Map base = [schemas: [USER_SCHEMA]]
-        Response absent = postResource("/Users", base + [userName: "${prefix}_absent"])
-        Response nulls = postResource("/Users", base + [userName: "${prefix}_null", nickName: null, title: null, phoneNumbers: []])
-        Response seeded = postResource("/Users", base + [userName: "${prefix}_put", nickName: "nick", title: "t",
-            phoneNumbers: [[value: "+15550001111", type: "work"]]])
+        List<String> optionalSingle = findOptionalUserAttributes(["nickName", "title"])
+        boolean phoneOptional = !findOptionalUserAttributes(["phoneNumbers"]).isEmpty()
+        List<String> checkedAttrs = []
+        Map<String, Object> nullOverrides = [:]
+        Map<String, Object> seededOverrides = [:]
+        optionalSingle.each { String attr ->
+            checkedAttrs << attr
+            nullOverrides[attr] = null
+            seededOverrides[attr] = attr == "nickName" ? "nick" : "t"
+        }
+        if (phoneOptional) {
+            checkedAttrs << "phoneNumbers"
+            nullOverrides["phoneNumbers"] = []
+            seededOverrides["phoneNumbers"] = [[value: "+15550001111", type: "work"]]
+        }
+        if (checkedAttrs.isEmpty()) {
+            throw new TestAbortedException("Server marks nickName, title, and phoneNumbers all required; cannot test unassigned/null/empty equivalence")
+        }
+        Response absent = postResource("/Users", buildUserPayload(userName: "${prefix}_absent".toString()))
+        Response nulls = postResource("/Users", buildUserPayload([userName: "${prefix}_null".toString()] + nullOverrides))
+        Response seeded = postResource("/Users", buildUserPayload([userName: "${prefix}_put".toString()] + seededOverrides))
         def pass17 = [absent, nulls, seeded].each { Response r ->
             assert r.statusCode() == 201 : "RFC 7643 2.5: POST must return 201 but was ${r.statusCode()}"
         }
         String seededId = seeded.jsonPath().getString("id")
-        Response replaced = scimRequest().body(JsonOutput.toJson(base + [userName: "${prefix}_put", nickName: null, title: null, phoneNumbers: []]))
+        Response replaced = scimRequest().body(JsonOutput.toJson(buildUserPutPayload(seeded, [userName: "${prefix}_put".toString()] + nullOverrides)))
             .put("/Users/${seededId}")
         assert replaced.statusCode() == 200 : "RFC 7643 2.5: PUT assigning null/empty must return 200 but was ${replaced.statusCode()}: ${replaced.body().asString()}"
 
         List<String> ids = [absent, nulls, seeded].collect { it.jsonPath().getString("id") }
         def pass18 = ids.each { String id ->
             Map stored = fetchJson("/Users/${id}")
-            ["nickName", "title", "phoneNumbers"].each { String attr ->
+            checkedAttrs.each { String attr ->
                 assert isUnassigned(stored[attr]) :
                     "RFC 7643 2.5: ${attr} unassigned/null/empty must be equivalent but resource ${id} returned ${stored[attr]}"
             }
         }
         if (isFilterSupported()) {
-            ["nickName pr", "title pr", "phoneNumbers pr"].each { String presence ->
+            checkedAttrs.each { String attr ->
+                String presence = "${attr} pr"
                 Map found = fetchFiltered("userName sw \"${prefix}\" and ${presence}")
                 assert found.totalResults == 0 :
                     "RFC 7643 2.5: attributes assigned null/empty or never assigned must not match '${presence}' but totalResults was ${found.totalResults}"
@@ -917,17 +933,26 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
     @SpecRef("RFC7643-2.5-6663d0")
     def "RFC7643-2.5-6663d0: When a resource is expressed in JSON format, unassigned attributes, although they are defined in schema,..."() {
         expect:
-        Response created = postResource("/Users", [schemas: [USER_SCHEMA], userName: "w1_${uniq()}"])
+        Map payload = buildUserPayload(userName: "w1_${uniq()}".toString())
+        Set<String> assignedKeys = payload.keySet().collect { it.toString().toLowerCase(Locale.ROOT) } as Set<String>
+        Response created = postResource("/Users", payload)
         assert created.statusCode() == 201
         Map stored = fetchJson("/Users/${created.jsonPath().getString('id')}")
         List<Map> userAttrs = (List<Map>) serverSchemas().find { it.id == USER_SCHEMA }.attributes
+        int inspectedUnassigned = 0
         List<String> offenders = []
         def pass19 = userAttrs.each { Map attr ->
-            if (!(attr.name in ["id", "userName", "meta", "schemas", "active"]) && stored.containsKey(attr.name)) {
-                if (!isUnassigned(stored[attr.name])) {
-                    offenders.add("${attr.name}=${stored[attr.name]}".toString())
+            String attrName = attr.name?.toString()
+            boolean wasAssigned = attrName != null && assignedKeys.contains(attrName.toLowerCase(Locale.ROOT))
+            if (!wasAssigned && attrName != null && !(attrName in ["id", "userName", "meta", "schemas", "active"])) {
+                inspectedUnassigned++
+                if (stored.containsKey(attrName) && !isUnassigned(stored[attrName])) {
+                    offenders.add("${attrName}=${stored[attrName]}".toString())
                 }
             }
+        }
+        if (inspectedUnassigned == 0) {
+            throw new TestAbortedException("All User schema attributes were assigned on create; no unassigned attribute to verify")
         }
         assert offenders.isEmpty() :
             "RFC 7643 2.5: attributes never assigned may be omitted but if returned must be null or empty, yet got: ${offenders}"

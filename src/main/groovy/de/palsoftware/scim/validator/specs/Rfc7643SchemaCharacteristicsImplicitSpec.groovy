@@ -110,7 +110,7 @@ class Rfc7643SchemaCharacteristicsImplicitSpec extends ScimBaseSpec {
             }
 
             Response put = scimRequest()
-                .body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, (attrName): v2]))
+                .body(JsonOutput.toJson(buildUserPutPayload(created, [userName: userName, (attrName): v2])))
                 .put("/Users/${id}")
             assert put.statusCode() == 200 :
                 "RFC 7643 2.2: User.${attrName} with default mutability='readWrite' must be updatable on PUT, got ${put.statusCode()}"

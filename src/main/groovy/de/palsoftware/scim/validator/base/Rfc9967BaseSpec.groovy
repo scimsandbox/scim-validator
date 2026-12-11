@@ -98,8 +98,9 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     protected Map createAsyncUser(Map extra = [:]) {
         String userName = uniqueUserName()
         asyncUserNames << userName
-        Map payload = [schemas: [USER_SCHEMA], userName: userName]
-        payload.putAll(extra)
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
+        if (extra != null) overrides.putAll(extra)
+        Map payload = buildUserPayload(overrides)
         Response r = asyncRequest("POST", "/Users", payload)
         requireAccepted(r, "create")
         return [userName: userName, response: r]
@@ -107,8 +108,9 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
 
     protected Map syncUser(Map extra = [:]) {
         String userName = uniqueUserName()
-        Map payload = [schemas: [USER_SCHEMA], userName: userName]
-        payload.putAll(extra)
+        Map<String, Object> overrides = new LinkedHashMap<>([userName: userName])
+        if (extra != null) overrides.putAll(extra)
+        Map payload = buildUserPayload(overrides)
         Response r = scimRequestQuiet().body(JsonOutput.toJson(payload)).post("/Users")
         assert r.statusCode() == 201 : "Precondition: synchronous user creation must return 201 but was ${r.statusCode()}"
         String id = r.jsonPath().getString("id")
@@ -229,7 +231,7 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
     protected Map updateSet(String method) {
         Map u = syncUser()
         Response r = (method == "PUT")
-            ? asyncRequest("PUT", "/Users/${u.id}", [schemas: [USER_SCHEMA], userName: u.userName, displayName: "w9967 put"])
+            ? asyncRequest("PUT", "/Users/${u.id}", buildUserPutPayload(u.id, [userName: u.userName, displayName: "w9967 put"]))
             : asyncRequest("PATCH", "/Users/${u.id}", [schemas: [PATCH_OP_SCHEMA], Operations: [[op: "replace", path: "displayName", value: "w9967 patch"]]])
         requireAccepted(r, method.toLowerCase())
         Map claims = fetchSet(r)
@@ -273,12 +275,12 @@ abstract class Rfc9967BaseSpec extends ScimBaseSpec {
         String groupDisplayName = forwardReference ? "w9967_grp_${tag}" : null
         asyncUserNames << u1 << u2
         List<Map> ops = forwardReference ? [
-            [method: "POST", path: "/Groups", bulkId: "bk-g-${tag}", data: [schemas: [GROUP_SCHEMA], displayName: groupDisplayName, members: [[value: "bulkId:bk-u1-${tag}"]]]],
-            [method: "POST", path: "/Users", bulkId: "bk-u1-${tag}", data: [schemas: [USER_SCHEMA], userName: u1]],
-            [method: "POST", path: "/Users", bulkId: "bk-u2-${tag}", data: [schemas: [USER_SCHEMA], userName: u2]]
+            [method: "POST", path: "/Groups", bulkId: "bk-g-${tag}", data: buildGroupPayload(displayName: groupDisplayName, members: [[value: "bulkId:bk-u1-${tag}"]])],
+            [method: "POST", path: "/Users", bulkId: "bk-u1-${tag}", data: buildUserPayload(userName: u1)],
+            [method: "POST", path: "/Users", bulkId: "bk-u2-${tag}", data: buildUserPayload(userName: u2)]
         ] : [
-            [method: "POST", path: "/Users", bulkId: "bk-u1-${tag}", data: [schemas: [USER_SCHEMA], userName: u1]],
-            [method: "POST", path: "/Users", bulkId: "bk-u2-${tag}", data: [schemas: [USER_SCHEMA], userName: u2]]
+            [method: "POST", path: "/Users", bulkId: "bk-u1-${tag}", data: buildUserPayload(userName: u1)],
+            [method: "POST", path: "/Users", bulkId: "bk-u2-${tag}", data: buildUserPayload(userName: u2)]
         ]
         Response r = asyncRequest("POST", "/Bulk", [schemas: [BULK_REQUEST_SCHEMA], Operations: ops])
         if (r.statusCode() == 200) {
