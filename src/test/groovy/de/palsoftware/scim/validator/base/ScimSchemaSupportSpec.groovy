@@ -453,8 +453,8 @@ class ScimSchemaSupportSpec extends Specification {
         ScimSchemaSupport.applyRequiredSchemaAttributes(refWithQueryPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s4444444", faker, "https://scim.example.test/v2")
         ScimSchemaSupport.applyRequiredSchemaAttributes(urnRefPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s5555555", faker, "https://scim.example.test/v2")
 
-        then: "the missing counterpart is derived consistently from the caller-supplied value or \$ref"
-        bulkValPayload.manager == [value: "bulkId:mgr", '$ref': "https://scim.example.test/v2/Users/bulkId:mgr"]
+        then: "concrete references derive the missing counterpart, while unresolved bulkId surrogates do not fabricate a concrete \$ref URI"
+        bulkValPayload.manager == [value: "bulkId:mgr"]
         refWithQueryPayload.manager == ['$ref': "https://scim.example.test/v2/Users/mgr-456/?foo=1#bar", value: "mgr-456"]
         urnRefPayload.manager == ['$ref': "urn:example:scim:ref:urn-id-7", value: "urn-id-7"]
 
@@ -475,12 +475,15 @@ class ScimSchemaSupportSpec extends Specification {
         Map<String, Object> groupPayload = new LinkedHashMap<>([
             schemas    : [GROUP_SCHEMA],
             displayName: "Nested Group",
-            members    : [[type: "Group", value: "grp-99"]]
+            members    : [[type: "Group", value: "grp-99"], [type: "Group", value: "bulkId:ytrewq"]]
         ])
         ScimSchemaSupport.applyRequiredSchemaAttributes(groupPayload, "Group", GROUP_SCHEMA, memberSchemas, [:], "s6666666", faker, "https://scim.example.test/v2")
 
-        then: "\$ref honors the type hint and resolves to /Groups/{id}"
-        groupPayload.members == [[type: "Group", value: "grp-99", '$ref': "https://scim.example.test/v2/Groups/grp-99"]]
+        then: "\$ref honors the type hint for concrete IDs and is omitted for bulkId surrogates"
+        groupPayload.members == [
+            [type: "Group", value: "grp-99", '$ref': "https://scim.example.test/v2/Groups/grp-99"],
+            [type: "Group", value: "bulkId:ytrewq"]
+        ]
 
         when: "required complex attribute is absent and declares required type with canonicalValues=['Group','User'] alongside value and \$ref"
         Map<String, Map<String, Object>> reqMemberSchemas = [

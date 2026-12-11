@@ -789,13 +789,17 @@ final class ScimSchemaSupport {
                 }
             }
         } else if (refRequired && existingRefKey == null && existingValueKey != null) {
-            String refSubName = getIgnoreCase(refSub, "name")?.toString()?.trim() ?: '$ref'
-            String valStr = existingVal?.toString()
-            Object derivedRef = hasText(valStr)
-                ? synthesizeReferenceValueForId(refSub, valStr, baseUrl, preferredType)
-                : synthesizeAttributeValue(refSub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
-            if (derivedRef != null) {
-                subContainer.put(refSubName, derivedRef)
+            String valStr = existingVal?.toString()?.trim()
+            // Do not fabricate a concrete resource URI from an unresolved RFC 7644 bulkId surrogate;
+            // leave $ref for the service provider to derive once the bulkId is resolved.
+            if (!isBulkIdSurrogate(valStr)) {
+                String refSubName = getIgnoreCase(refSub, "name")?.toString()?.trim() ?: '$ref'
+                Object derivedRef = hasText(valStr)
+                    ? synthesizeReferenceValueForId(refSub, valStr, baseUrl, preferredType)
+                    : synthesizeAttributeValue(refSub, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
+                if (derivedRef != null) {
+                    subContainer.put(refSubName, derivedRef)
+                }
             }
         } else if (valueRequired && existingValueKey == null && existingRefKey != null) {
             String valueSubName = getIgnoreCase(valueSub, "name")?.toString()?.trim() ?: "value"
@@ -1237,6 +1241,10 @@ final class ScimSchemaSupport {
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank()
+    }
+
+    private static boolean isBulkIdSurrogate(String value) {
+        return value != null && value.regionMatches(true, 0, "bulkId:", 0, "bulkId:".length())
     }
 
     /**
