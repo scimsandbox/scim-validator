@@ -176,7 +176,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         String dupName = "w2dup_${uniq()}@test.com"
         List dupSchemas = [USER_SCHEMA, USER_SCHEMA]
         Response dup = scimRequestQuiet()
-            .body(JsonOutput.toJson([schemas: dupSchemas, userName: dupName]))
+            .body(JsonOutput.toJson(buildUserPayload(schemas: dupSchemas, userName: dupName)))
             .post("/Users")
         if (dup.statusCode() == 201) createdUserIds << dup.jsonPath().getString("id")
 
@@ -202,10 +202,10 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         }
         String suffix = uniq()
         Map ext = [employeeNumber: "E${suffix}", department: "Dept"]
-        Response a = scimRequestQuiet().body(JsonOutput.toJson([
-            schemas: [USER_SCHEMA, ENTERPRISE_USER_SCHEMA], userName: "w2ord_a_${suffix}@test.com", (ENTERPRISE_USER_SCHEMA): ext])).post("/Users")
-        Response b = scimRequestQuiet().body(JsonOutput.toJson([
-            schemas: [ENTERPRISE_USER_SCHEMA, USER_SCHEMA], userName: "w2ord_b_${suffix}@test.com", (ENTERPRISE_USER_SCHEMA): ext])).post("/Users")
+        Response a = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(
+            schemas: [USER_SCHEMA, ENTERPRISE_USER_SCHEMA], userName: "w2ord_a_${suffix}@test.com".toString(), (ENTERPRISE_USER_SCHEMA): ext))).post("/Users")
+        Response b = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(
+            schemas: [ENTERPRISE_USER_SCHEMA, USER_SCHEMA], userName: "w2ord_b_${suffix}@test.com".toString(), (ENTERPRISE_USER_SCHEMA): ext))).post("/Users")
         [a, b].each { if (it.statusCode() == 201) createdUserIds << it.jsonPath().getString("id") }
 
         then:
@@ -338,7 +338,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         String uid = user.id
         Response filtered = filterGet("/Users", "id eq \"${uid}\"")
         Response projected = getResource("/Users/${uid}?attributes=userName")
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName, displayName: "w2 put"])).put("/Users/${uid}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName, displayName: "w2 put"))).put("/Users/${uid}")
 
         then:
         Map<String, Map> reps = [
@@ -378,7 +378,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         Map first = getJsonOk("/Users/${id}")
         Map second = getJsonOk("/Users/${id}")
         Map listed = json(filterGet("/Users", "userName eq \"${user.userName}\""))
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName, displayName: "w2 changed"])).put("/Users/${id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName, displayName: "w2 changed"))).put("/Users/${id}")
         Map afterUpdate = getJsonOk("/Users/${id}")
         scimRequestQuiet().delete("/Users/${id}")
         createdUserIds.remove(id)
@@ -399,10 +399,10 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         when:
         String clientId = UUID.randomUUID().toString()
         String name = "w2cid_${uniq()}@test.com"
-        Response r = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: name, id: clientId])).post("/Users")
+        Response r = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: name, id: clientId))).post("/Users")
         if (r.statusCode() == 201) createdUserIds << r.jsonPath().getString("id")
         Map victim = mkUser()
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: victim.userName, id: clientId])).put("/Users/${victim.id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: victim.userName, id: clientId))).put("/Users/${victim.id}")
 
         then:
         assert r.statusCode() in [201, 400] : "RFC 7643 3.1: client-specified id on create must be ignored (201) or rejected (400) but was ${r.statusCode()}"
@@ -421,7 +421,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
     def "RFC7643-3.1-1edca8: id: The string 'bulkId' is a reserved keyword and MUST NOT be used within any unique identifier value."() {
         when:
         List<String> ids = [mkUser().id as String, mkGroup().id as String]
-        Response r = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: "w2bid_${uniq()}@test.com", id: "bulkId:${uniq()}"])).post("/Users")
+        Response r = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: "w2bid_${uniq()}@test.com".toString(), id: "bulkId:${uniq()}".toString()))).post("/Users")
         if (r.statusCode() == 201) {
             createdUserIds << r.jsonPath().getString("id")
             ids << r.jsonPath().getString("id")
@@ -444,7 +444,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         if (!user.containsKey("externalId")) {
             throw new TestAbortedException("server does not store externalId on Users (optional)")
         }
-        Map group = json(scimRequestQuiet().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: "w2g_${uniq()}", externalId: ext])).post("/Groups"))
+        Map group = json(scimRequestQuiet().body(JsonOutput.toJson(buildGroupPayload(displayName: "w2g_${uniq()}".toString(), externalId: ext))).post("/Groups"))
         if (group.id) createdGroupIds << (group.id as String)
 
         then:
@@ -463,7 +463,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         Map without = mkUser()
         Map groupWithout = mkGroup()
         Map fetched = getJsonOk("/Users/${without.id}")
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: without.userName, displayName: "w2 touched"])).put("/Users/${without.id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: without.userName, displayName: "w2 touched"))).put("/Users/${without.id}")
         Map afterPut = getJsonOk("/Users/${without.id}")
 
         then:
@@ -503,8 +503,8 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         when:
         Map user = mkUser()
         Map group = mkGroup()
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName, externalId: "w2opt_${uniq()}"])).put("/Users/${user.id}")
-        Response clear = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName])).put("/Users/${user.id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName, externalId: "w2opt_${uniq()}".toString()))).put("/Users/${user.id}")
+        Response clear = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName))).put("/Users/${user.id}")
 
         then:
         assert user.id && group.id : "RFC 7643 3.1: resources must be creatable without externalId"
@@ -520,7 +520,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         when:
         String name = "w2meta_${uniq()}@test.com"
         Map fake = [created: "2001-01-01T00:00:00Z", lastModified: "2001-01-01T00:00:00Z", location: "https://evil.example/Users/1", resourceType: "Group", version: "W/\"fake\""]
-        Response r = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: name, meta: fake])).post("/Users")
+        Response r = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: name, meta: fake))).post("/Users")
         if (r.statusCode() == 201) createdUserIds << r.jsonPath().getString("id")
 
         then:
@@ -531,7 +531,7 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
         assert !(meta.location as String).contains("evil.example") && (meta.location as String).endsWith("/Users/${json(r).id}") : "RFC 7643 3.1: client-supplied meta.location was used (${meta.location})"
         assert meta.version != fake.version : "RFC 7643 3.1: client-supplied meta.version was used"
         String id = json(r).id
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: name, meta: fake])).put("/Users/${id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: name, meta: fake))).put("/Users/${id}")
         assert put.statusCode() == 200 : "RFC 7643 3.1: PUT with client meta must be accepted but was ${put.statusCode()}"
         assert getJsonOk("/Users/${id}").meta.created == meta.created : "RFC 7643 3.1: PUT overwrote meta.created with the client value"
     }
@@ -590,8 +590,8 @@ class Rfc7643CommonAttributesSpec extends ScimBaseSpec {
             throw new TestAbortedException("server does not provide meta.version (optional)")
         }
         String etag = getResource("/Users/${user.id}").header("ETag")
-        Response put = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName, displayName: "w2 v2"])).put("/Users/${user.id}")
-        Response put2 = scimRequestQuiet().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName, displayName: "w2 v3"])).put("/Users/${user.id}")
+        Response put = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName, displayName: "w2 v2"))).put("/Users/${user.id}")
+        Response put2 = scimRequestQuiet().body(JsonOutput.toJson(buildUserPayload(userName: user.userName, displayName: "w2 v3"))).put("/Users/${user.id}")
 
         then:
         assert version ==~ /^(W\/)?"[^"]*"$/ : "RFC 7643 3.1: version must be an entity-tag, weak ones prefixed with exactly 'W/' (case sensitive), but was ${version}"

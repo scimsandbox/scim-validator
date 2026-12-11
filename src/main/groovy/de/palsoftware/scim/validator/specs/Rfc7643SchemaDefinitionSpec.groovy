@@ -302,12 +302,11 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         assert created.statusCode() == 201
         String id = created.jsonPath().getString("id")
         String userName = created.jsonPath().getString("userName")
-        Response put = scimRequest().body(JsonOutput.toJson([
-            schemas : [USER_SCHEMA],
-            id      : "other-${UUID.randomUUID()}",
+        Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(
+            id      : "other-${UUID.randomUUID()}".toString(),
             userName: userName,
-            groups  : [[value: "fake-${UUID.randomUUID()}", display: "Fake"]]
-        ])).put("/Users/${id}")
+            groups  : [[value: "fake-${UUID.randomUUID()}".toString(), display: "Fake"]]
+        ))).put("/Users/${id}")
         // readOnly attributes are ignored (200) or rejected (400), but never modified
         assert put.statusCode() in [200, 400] :
             "RFC 7643 7: readOnly attributes in a PUT must be ignored or rejected with 400 but status was ${put.statusCode()}"
@@ -336,7 +335,7 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         String userName = created.jsonPath().getString("userName")
         ["Second", "Third"].each { String prefix ->
             String value = "${prefix} ${UUID.randomUUID().toString().substring(0, 8)}"
-            Response put = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, displayName: value])).put("/Users/${id}")
+            Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, displayName: value))).put("/Users/${id}")
             assert put.statusCode() == 200 : "RFC 7643 7: readWrite attribute must be updatable but PUT returned ${put.statusCode()}"
             Response got = scimRequest().get("/Users/${id}")
             assert got.statusCode() == 200
@@ -367,7 +366,7 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         Response empty = createGroup(name)
         assert empty.statusCode() == 201
         String gid = empty.jsonPath().getString("id")
-        Response put = scimRequest().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: name, members: [[value: u1]]])).put("/Groups/${gid}")
+        Response put = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: name, members: [[value: u1]]))).put("/Groups/${gid}")
         assert put.statusCode() == 200 : "RFC 7643 7: immutable attribute may be defined by PUT, status was ${put.statusCode()}"
         assert put.jsonPath().getList("members.value").contains(u1) :
             "RFC 7643 7: immutable members.value defined by PUT must be stored, got ${put.jsonPath().getList('members.value')}"
@@ -398,8 +397,8 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         }
 
         Map putPayload = (target.resource == "Group")
-            ? [schemas: [GROUP_SCHEMA], displayName: created.jsonPath().getString("displayName"), (attrName): v2]
-            : [schemas: [USER_SCHEMA], userName: created.jsonPath().getString("userName"), (attrName): v2]
+            ? buildGroupPayload(displayName: created.jsonPath().getString("displayName"), (attrName): v2)
+            : buildUserPayload(userName: created.jsonPath().getString("userName"), (attrName): v2)
         Response put = scimRequest().body(JsonOutput.toJson(putPayload)).put("${endpoint}/${id}")
         assert put.statusCode() in 400..499 :
             "RFC 7643 7: updating immutable ${target.resource}.${attrName} via PUT must be rejected with 4xx but was ${put.statusCode()}"
@@ -437,7 +436,7 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         String id = created.jsonPath().getString("id")
         String userName = created.jsonPath().getString("userName")
         2.times {
-            Response put = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, password: "Pw2!${UUID.randomUUID()}"])).put("/Users/${id}")
+            Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, password: "Pw2!${UUID.randomUUID()}".toString()))).put("/Users/${id}")
             assert put.statusCode() == 200 : "RFC 7643 7: writeOnly attribute may be updated at any time, PUT returned ${put.statusCode()}"
         }
         if (isPatchSupported()) {
@@ -465,7 +464,7 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
         Response got = scimRequest().get("/Users/${id}")
         assert got.statusCode() == 200
         assertNoPassword(got, secret, "GET")
-        Response put = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, password: secret2])).put("/Users/${id}")
+        Response put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, password: secret2))).put("/Users/${id}")
         assert put.statusCode() == 200
         assertNoPassword(put, secret2, "PUT")
         if (isPatchSupported()) {
@@ -711,10 +710,9 @@ class Rfc7643SchemaDefinitionSpec extends ScimBaseSpec {
             String id = second.jsonPath().getString("id")
             Response put
             if (target.resource == "Group") {
-                put = scimRequest().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: value])).put("/Groups/${id}")
+                put = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: value))).put("/Groups/${id}")
             } else {
-                Map payload = [schemas: [USER_SCHEMA], userName: second.jsonPath().getString("userName")]
-                payload[target.name] = value
+                Map payload = buildUserPayload(userName: second.jsonPath().getString("userName"), (target.name): value)
                 put = scimRequest().body(JsonOutput.toJson(payload)).put("/Users/${id}")
             }
             assert put.statusCode() in [400, 409] :

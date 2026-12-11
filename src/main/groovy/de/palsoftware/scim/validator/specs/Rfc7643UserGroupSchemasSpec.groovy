@@ -22,8 +22,10 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     @SpecRef("RFC7643-4.1.1-1bb83b")
     def "RFC7643-4.1.1-1bb83b: userName: Each User MUST include a non-empty userName value."() {
         when: "creating users without userName, with an empty userName and with a valid userName"
-        def missing = postResource("/Users", [schemas: [USER_SCHEMA], displayName: "w3 no userName ${uniq()}"])
-        def empty = postResource("/Users", [schemas: [USER_SCHEMA], userName: ""])
+        Map missingPayload = buildUserPayload(displayName: "w3 no userName ${uniq()}".toString())
+        missingPayload.remove("userName")
+        def missing = postResource("/Users", missingPayload)
+        def empty = postResource("/Users", buildUserPayload(userName: ""))
         def valid = postUser()
 
         then: "a User without a non-empty userName is rejected, a valid one is stored with its userName"
@@ -67,7 +69,9 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         Map userNameAttr = attrOf(userSchema, "userName")
 
         when: "a User without userName, a User and a case-variant duplicate are submitted, then the User is looked up with a different case"
-        def missing = postResource("/Users", [schemas: [USER_SCHEMA]])
+        Map missingPayload = buildUserPayload()
+        missingPayload.remove("userName")
+        def missing = postResource("/Users", missingPayload)
         def first = postUser([userName: userName])
         def variant = postUser([userName: userName.toLowerCase()])
         def lookup = scimRequest().queryParam("filter", "userName eq \"${userName.toUpperCase()}\"").get("/Users")
@@ -310,7 +314,7 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         assert created.statusCode() == 201 : "RFC 7643 4.1.1: POST must return 201 but was ${created.statusCode()}"
         String id = created.jsonPath().getString("id")
         String userName = created.jsonPath().getString("userName")
-        def put = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: userName, password: password + "x"])).put("/Users/${id}")
+        def put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: userName, password: password + "x"))).put("/Users/${id}")
 
         then: "password is writeOnly/never in the schema and never appears in responses"
         assert pwAttr != null : "RFC 7643 4.1.1: the User schema must define password"
@@ -576,8 +580,8 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         def inner = createGroup("rfc7643ug_in_${uniq()}", [user.id])
         assert inner.statusCode() == 201 : "RFC 7643 4.2: POST /Groups must return 201 but was ${inner.statusCode()}"
         String innerId = inner.jsonPath().getString("id")
-        def outer = postResource("/Groups", [schemas: [GROUP_SCHEMA], displayName: "rfc7643ug_out_${uniq()}".toString(),
-                members: [[value: innerId, type: "Group"]]])
+        def outer = postResource("/Groups", buildGroupPayload(displayName: "rfc7643ug_out_${uniq()}".toString(),
+                members: [[value: innerId, type: "Group"]]))
 
         then: "direct group membership can be modified via Group, and if indirect membership is reported it is typed indirect"
         assert outer.statusCode() in [201, 400] : "RFC 7643 4.1.2: nested Group creation must return 201 or 400 but was ${outer.statusCode()}"
@@ -627,12 +631,12 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         String groupId = group.jsonPath().getString("id")
 
         when: "membership is attempted through the User resource, then through the Group resource"
-        def put = scimRequest().body(JsonOutput.toJson([schemas: [USER_SCHEMA], userName: user.userName,
-                groups: [[value: groupId]]])).put("/Users/${user.id}")
+        def put = scimRequest().body(JsonOutput.toJson(buildUserPayload(userName: user.userName,
+                groups: [[value: groupId]]))).put("/Users/${user.id}")
         List afterPutUser = fetchUser(user.id).groups?.collect { it.value } ?: []
         List afterPutGroup = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
-        def viaGroup = scimRequest().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: group.jsonPath().getString("displayName"),
-                members: [[value: other.id], [value: user.id]]])).put("/Groups/${groupId}")
+        def viaGroup = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: group.jsonPath().getString("displayName"),
+                members: [[value: other.id], [value: user.id]]))).put("/Groups/${groupId}")
         List afterGroupUser = fetchUser(user.id).groups?.collect { it.value } ?: []
 
         then: "groups declares mutability='readOnly' in /Schemas when present, the User resource cannot change membership, and the Group resource can"
@@ -692,8 +696,10 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         Map schema = schemaById(GROUP_SCHEMA)
 
         when: "Groups are created without and with an empty displayName and with a displayName"
-        def missing = postResource("/Groups", [schemas: [GROUP_SCHEMA]])
-        def empty = postResource("/Groups", [schemas: [GROUP_SCHEMA], displayName: ""])
+        Map missingGroupPayload = buildGroupPayload()
+        missingGroupPayload.remove("displayName")
+        def missing = postResource("/Groups", missingGroupPayload)
+        def empty = postResource("/Groups", buildGroupPayload(displayName: ""))
         def valid = createGroup("rfc7643ug_grp_${uniq()}")
 
         then: "displayName is required"
@@ -720,11 +726,11 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
         String displayName = group.jsonPath().getString("displayName")
 
         when: "a member is added and then another one removed through the Group resource"
-        def added = scimRequest().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: displayName,
-                members: [[value: u1.id], [value: u2.id]]])).put("/Groups/${groupId}")
+        def added = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: displayName,
+                members: [[value: u1.id], [value: u2.id]]))).put("/Groups/${groupId}")
         List afterAdd = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
-        def removed = scimRequest().body(JsonOutput.toJson([schemas: [GROUP_SCHEMA], displayName: displayName,
-                members: [[value: u2.id]]])).put("/Groups/${groupId}")
+        def removed = scimRequest().body(JsonOutput.toJson(buildGroupPayload(displayName: displayName,
+                members: [[value: u2.id]]))).put("/Groups/${groupId}")
         List afterRemove = scimRequest().get("/Groups/${groupId}").jsonPath().getList("members.value") ?: []
 
         then: "values can be added and removed while declared member sub-attributes are immutable"
@@ -761,7 +767,9 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
             String omitted = required[0]
             Map member = [value: mustCreateUser().id, type: "User", display: "w3"]
             member.remove(omitted)
-            def resp = postResource("/Groups", [schemas: [GROUP_SCHEMA], displayName: "rfc7643ug_grp_${uniq()}".toString(), members: [member]])
+            Map grpPayload = buildGroupPayload(displayName: "rfc7643ug_grp_${uniq()}".toString())
+            grpPayload.members = [member]
+            def resp = postResource("/Groups", grpPayload)
             assert resp.statusCode() == 400 : "RFC 7643 4.2: members.${omitted} is required by the schema, a member without it must be rejected with 400 but was ${resp.statusCode()}"
         } else {
             members.subAttributes.each { Map sub ->
@@ -858,7 +866,7 @@ class Rfc7643UserGroupSchemasSpec extends ScimBaseSpec {
     }
 
     private Response postUser(Map extra = [:]) {
-        Map payload = [schemas: [USER_SCHEMA], userName: "rfc7643ug_${uniq()}".toString()] + extra
+        Map payload = buildUserPayload([userName: "rfc7643ug_${uniq()}".toString()] + extra)
         return postResource("/Users", payload)
     }
 

@@ -31,17 +31,15 @@ class Rfc7644LifecycleImplicitSpec extends ScimBaseSpec {
         String groupId = createdGroup.jsonPath().getString("id")
 
         when: "PUT /Users/{id} omits required userName and PUT /Groups/{gid} omits required displayName"
+        Map missingUserNamePut = buildUserPayload(displayName: "After")
+        missingUserNamePut.remove("userName")
         Response userPut = scimRequest()
-            .body(JsonOutput.toJson([
-                schemas    : [USER_SCHEMA],
-                displayName: "After"
-            ]))
+            .body(JsonOutput.toJson(missingUserNamePut))
             .put("/Users/${userId}")
+        Map missingGroupNamePut = buildGroupPayload(members: [])
+        missingGroupNamePut.remove("displayName")
         Response groupPut = scimRequest()
-            .body(JsonOutput.toJson([
-                schemas: [GROUP_SCHEMA],
-                members: []
-            ]))
+            .body(JsonOutput.toJson(missingGroupNamePut))
             .put("/Groups/${groupId}")
 
         then: "both requests are rejected with HTTP 400 and a valid SCIM Error body"

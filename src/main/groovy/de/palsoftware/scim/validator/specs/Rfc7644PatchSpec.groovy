@@ -737,16 +737,29 @@ class Rfc7644PatchSpec extends ScimBaseSpec {
     @RequiresCapability("patch")
     def "RFC7644-3.5.2.2-9a5a54: Sub-attributes whose values have been removed SHALL be considered unassigned."() {
         given:
-        String id = newUser(name: [givenName: "GivenGone", familyName: "FamilyStays"])
+        List<String> optionalSubs = findOptionalUserSubAttributes("name",
+            ["givenName", "middleName", "honorificPrefix", "honorificSuffix", "formatted", "familyName"])
+        if (optionalSubs.isEmpty()) {
+            throw new TestAbortedException("User.name declares no optional writable sub-attribute to remove")
+        }
+        String removableSub = optionalSubs[0]
+        String preservedSub = removableSub == "familyName" ? "givenName" : "familyName"
+        Map<String, Object> initialName = new LinkedHashMap<>([
+            givenName : "GivenStays",
+            familyName: "FamilyStays"
+        ])
+        initialName[removableSub] = "SubGone"
+        String preservedValue = initialName[preservedSub] as String
+        String id = newUser(name: initialName)
 
         when:
-        def r1 = patchUser(id, [[op: "remove", path: "name.givenName"]])
+        def r1 = patchUser(id, [[op: "remove", path: "name.${removableSub}".toString()]])
         def mid = r1.statusCode() in [200, 204] ? getUser(id) : null
 
         then:
-        assertPatchOk(r1, "removing the sub-attribute name.givenName")
-        assert unassigned(mid.name?.givenName) : "RFC 7644 3.5.2.2: removed sub-attribute name.givenName must be unassigned"
-        assert mid.name?.familyName == "FamilyStays"
+        assertPatchOk(r1, "removing the sub-attribute name.${removableSub}")
+        assert unassigned(mid.name?.get(removableSub)) : "RFC 7644 3.5.2.2: removed sub-attribute name.${removableSub} must be unassigned"
+        assert mid.name?.get(preservedSub) == preservedValue
     }
 
     // RFC 7644 section 3.5.2.2 (Remove Operation), MUST, lines 2163-2165
