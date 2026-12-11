@@ -51,6 +51,8 @@ class ScimSchemaSupportSpec extends Specification {
     private final Map<String, Map<String, Object>> groups = new ConcurrentHashMap<>()
     private final AtomicBoolean requireCustomExtension = new AtomicBoolean(false)
     private final AtomicBoolean listDiscoveryEndpointsReturn404 = new AtomicBoolean(false)
+    private final AtomicBoolean omitRequiredExtFromSchemaList = new AtomicBoolean(false)
+    private final AtomicInteger singleExtSchemaFetchCount = new AtomicInteger(0)
     private final AtomicInteger versionCounter = new AtomicInteger(1)
 
     def setup() {
@@ -67,6 +69,8 @@ class ScimSchemaSupportSpec extends Specification {
         server?.stop(0)
         users.clear()
         groups.clear()
+        omitRequiredExtFromSchemaList.set(false)
+        singleExtSchemaFetchCount.set(0)
     }
 
     def "ScimSchemaSupport synthesizes required complex sub-attributes, preserves caller overrides, and never mutates input maps"() {
@@ -363,6 +367,181 @@ class ScimSchemaSupportSpec extends Specification {
         ScimSchemaSupport.synthesizeAttributeValue(null, null, "User", "x", faker) == null
     }
 
+    def "ScimSchemaSupport never synthesizes an inconsistent value/\$ref pair when a required complex attribute is absent"() {
+        given:
+        Faker faker = new Faker()
+        Map<String, Map<String, Object>> valueFirstSchemas = [
+            (USER_SCHEMA): [
+                id        : USER_SCHEMA,
+                attributes: [
+                    [name: "userName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                    [name: "manager", type: "complex", multiValued: false, required: true, mutability: "readWrite", subAttributes: [
+                        [name: "value", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                        [name: '$ref', type: "reference", multiValued: false, required: true, referenceTypes: ["User"], mutability: "readWrite"]
+                    ]]
+                ]
+            ]
+        ]
+        Map<String, Map<String, Object>> refFirstSchemas = [
+            (USER_SCHEMA): [
+                id        : USER_SCHEMA,
+                attributes: [
+                    [name: "userName", type: "string", multiValued: false, required: true, mutability: "readWrite"],
+                    [name: "manager", type: "complex", multiValued: false, required: true, mutability: "readWrite", subAttributes: [
+                        [name: '$ref', type: "reference", multiValued: false, required: true, referenceTypes: ["User"], mutability: "readWrite"],
+                        [name: "value", type: "string", multiValued: false, required: true, mutability: "readWrite"]
+                    ]]
+                ]
+            ]
+        ]
+
+        when: "manager is initially absent and both value and \$ref are declared required"
+        Map<String, Object> valueFirstPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "u1@example.com"])
+        Map<String, Object> refFirstPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "u2@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(valueFirstPayload, "User", USER_SCHEMA, valueFirstSchemas, [:], "s1111111", faker, "https://scim.example.test/v2")
+        ScimSchemaSupport.applyRequiredSchemaAttributes(refFirstPayload, "User", USER_SCHEMA, refFirstSchemas, [:], "s2222222", faker, "https://scim.example.test/v2")
+
+        then: "only one of value or \$ref is synthesized, never an inconsistent pair"
+        valueFirstPayload.manager instanceof Map
+        valueFirstPayload.manager.containsKey("value")
+        !valueFirstPayload.manager.containsKey('$ref')
+
+        refFirstPayload.manager instanceof Map
+        refFirstPayload.manager.containsKey('$ref')
+        !refFirstPayload.manager.containsKey("value")
+    }
+
+    def "ScimSchemaSupport preserves explicit empty or non-list schemas and defaults only when schemas key is absent"() {
+        given:
+        Faker faker = new Faker()
+        Map<String, Map<String, Object>> schemas = [
+            (USER_SCHEMA)   : buildStrictUserSchema(),
+            (REQ_EXT_SCHEMA): buildRequiredExtSchema()
+        ]
+        Map<String, Map<String, Object>> resourceTypes = [
+            User: [
+                name            : "User",
+                endpoint        : "/Users",
+                schema          : USER_SCHEMA,
+                schemaExtensions: [[schema: REQ_EXT_SCHEMA, required: true]]
+            ]
+        ]
+
+        when: "schemas key is omitted completely"
+        Map<String, Object> absentSchemas = new LinkedHashMap<>([userName: "absent@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(absentSchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000001", faker)
+
+        then: "schemas defaults to [coreSchemaUrn] plus required extensions"
+        absentSchemas.schemas == [USER_SCHEMA, REQ_EXT_SCHEMA]
+        absentSchemas.name.givenName && absentSchemas.name.familyName
+        absentSchemas[REQ_EXT_SCHEMA]?.orgCode
+
+        when: "caller explicitly provides schemas: []"
+        Map<String, Object> emptySchemas = new LinkedHashMap<>([schemas: [], userName: "empty@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(emptySchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000002", faker)
+
+        then: "empty schemas list is preserved untouched and required extensions are not appended"
+        emptySchemas.schemas == []
+        !emptySchemas.containsKey(REQ_EXT_SCHEMA)
+        emptySchemas.name.givenName && emptySchemas.name.familyName
+
+        when: "caller explicitly provides schemas: null, schemas: 'invalid', or schemas: 123"
+        Map<String, Object> nullSchemas = new LinkedHashMap<>([schemas: null, userName: "null@example.com"])
+        Map<String, Object> stringSchemas = new LinkedHashMap<>([schemas: "invalid", userName: "str@example.com"])
+        Map<String, Object> intSchemas = new LinkedHashMap<>([schemas: 123, userName: "int@example.com"])
+        Map<String, Object> upperEmptySchemas = new LinkedHashMap<>([SCHEMAS: [], userName: "upper@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(nullSchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000003", faker)
+        ScimSchemaSupport.applyRequiredSchemaAttributes(stringSchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000004", faker)
+        ScimSchemaSupport.applyRequiredSchemaAttributes(intSchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000005", faker)
+        ScimSchemaSupport.applyRequiredSchemaAttributes(upperEmptySchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000006", faker)
+
+        then: "non-list and case-insensitive empty schemas are preserved verbatim without injecting extensions"
+        nullSchemas.containsKey("schemas") && nullSchemas.schemas == null
+        !nullSchemas.containsKey(REQ_EXT_SCHEMA)
+        stringSchemas.schemas == "invalid"
+        !stringSchemas.containsKey(REQ_EXT_SCHEMA)
+        intSchemas.schemas == 123
+        !intSchemas.containsKey(REQ_EXT_SCHEMA)
+        upperEmptySchemas.SCHEMAS == []
+        !upperEmptySchemas.containsKey("schemas")
+        !upperEmptySchemas.containsKey(REQ_EXT_SCHEMA)
+
+        when: "caller provides an immutable non-empty schemas list with duplicates"
+        List<String> immutableSchemas = List.of(USER_SCHEMA, USER_SCHEMA)
+        Map<String, Object> dupSchemas = new LinkedHashMap<>([schemas: immutableSchemas, userName: "dup@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(dupSchemas, "User", USER_SCHEMA, schemas, resourceTypes, "s1000007", faker)
+
+        then: "order and duplicates are preserved in a mutable copy, required extension is appended, and input list is untouched"
+        immutableSchemas == [USER_SCHEMA, USER_SCHEMA]
+        dupSchemas.schemas == [USER_SCHEMA, USER_SCHEMA, REQ_EXT_SCHEMA]
+        dupSchemas[REQ_EXT_SCHEMA]?.orgCode
+    }
+
+    def "ScimSchemaSupport handles whitespace mutability, Integer.MIN_VALUE hash suffix, null suffix, and readOnly-only complex attrs"() {
+        given:
+        Faker faker = new Faker()
+        Map<String, Object> edgeSchema = [
+            id        : USER_SCHEMA,
+            attributes: [
+                [name: "userName", type: "string", multiValued: false, required: true, mutability: " readWrite "],
+                [name: "trimmedWritable", type: "string", multiValued: false, required: false, mutability: "readWrite "],
+                [name: "trimmedReadOnly", type: "string", multiValued: false, required: true, mutability: " readOnly "],
+                [name: "nullMutability", type: "string", multiValued: false, required: false, mutability: null],
+                [name: "uniqueInt", type: "integer", multiValued: false, required: true, mutability: "readWrite", uniqueness: "server"],
+                [name: "uniqueDec", type: "decimal", multiValued: false, required: true, mutability: "readWrite", uniqueness: "global"],
+                [name: "binAttr", type: "binary", multiValued: false, required: true, mutability: "readWrite"],
+                [name: "allReadOnlyComplex", type: "complex", multiValued: false, required: true, mutability: "readWrite", subAttributes: [
+                    [name: "serverVal", type: "string", multiValued: false, required: true, mutability: "readOnly"],
+                    [name: "otherVal", type: "string", multiValued: false, required: false, mutability: " readOnly "]
+                ]],
+                [name: "allReadOnlyMultiComplex", type: "complex", multiValued: true, required: true, mutability: "readWrite", subAttributes: [
+                    [name: "serverVal", type: "string", multiValued: false, required: true, mutability: "readOnly"]
+                ]]
+            ]
+        ]
+        Map<String, Map<String, Object>> schemas = [(USER_SCHEMA): edgeSchema]
+
+        expect: "polygenelubricants hashes to Integer.MIN_VALUE in Java"
+        "polygenelubricants".hashCode() == Integer.MIN_VALUE
+
+        and: "trimmed mutability is respected by required and optional-writable checks"
+        !ScimSchemaSupport.isAttributeRequired(schemas, USER_SCHEMA, "trimmedReadOnly")
+        ScimSchemaSupport.findOptionalWritableAttributes(schemas, USER_SCHEMA, ["trimmedWritable", "trimmedReadOnly", "nullMutability"]) == ["trimmedWritable", "nullMutability"]
+
+        when: "synthesizing with a suffix whose hashCode() == Integer.MIN_VALUE"
+        Map<String, Object> minHashPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "minhash@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(minHashPayload, "User", USER_SCHEMA, schemas, [:], "polygenelubricants", faker)
+
+        then: "unique integer and decimal are positive, readOnly and readOnly-only complex attributes are omitted (not {})"
+        minHashPayload.uniqueInt instanceof Integer && (minHashPayload.uniqueInt as Integer) > 0
+        minHashPayload.uniqueDec instanceof Double && (minHashPayload.uniqueDec as Double) > 0.0d
+        !minHashPayload.containsKey("trimmedReadOnly")
+        !minHashPayload.containsKey("allReadOnlyComplex")
+        !minHashPayload.containsKey("allReadOnlyMultiComplex")
+
+        when: "synthesizing with null or blank uniqueSuffix directly and via applyRequiredSchemaAttributes"
+        Map<String, Object> nullSuffixPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "nullsfx@example.com"])
+        Map<String, Object> blankSuffixPayload = new LinkedHashMap<>([schemas: [USER_SCHEMA], userName: "blanksfx@example.com"])
+        ScimSchemaSupport.applyRequiredSchemaAttributes(nullSuffixPayload, "User", USER_SCHEMA, schemas, [:], null, faker)
+        ScimSchemaSupport.applyRequiredSchemaAttributes(blankSuffixPayload, "User", USER_SCHEMA, schemas, [:], "   ", faker)
+        Object directNullSuffix = ScimSchemaSupport.synthesizeAttributeValue(
+            [name: "uniqueCode", type: "string", multiValued: false, required: true, uniqueness: "server"],
+            null, "User", null, faker
+        )
+        Object directReadOnlyComplex = ScimSchemaSupport.synthesizeAttributeValue(
+            edgeSchema.attributes.find { it.name == "allReadOnlyComplex" } as Map,
+            null, "User", null, faker
+        )
+
+        then: "null/blank suffixes normalize cleanly without NPE and readOnly-only complex returns null"
+        nullSuffixPayload.uniqueInt instanceof Integer && (nullSuffixPayload.uniqueInt as Integer) > 0
+        nullSuffixPayload.uniqueDec instanceof Double && (nullSuffixPayload.uniqueDec as Double) > 0.0d
+        Base64.decoder.decode(nullSuffixPayload.binAttr as String).length > 0
+        blankSuffixPayload.uniqueInt instanceof Integer && (blankSuffixPayload.uniqueInt as Integer) > 0
+        directNullSuffix instanceof String && !((String) directNullSuffix).contains("null")
+        directReadOnlyComplex == null
+    }
+
     def "compliance specs pass against a strict SCIM server requiring User.name, name.givenName, and name.familyName"() {
         given:
         requireCustomExtension.set(false)
@@ -442,6 +621,27 @@ class ScimSchemaSupportSpec extends Specification {
         summary.testsSucceededCount == 2
         summary.testsFailedCount == 0
         summary.testsAbortedCount == 0
+    }
+
+    def "partial /Schemas listing omitting a required extension triggers per-schema fallback to /Schemas/{urn}"() {
+        given:
+        requireCustomExtension.set(true)
+        listDiscoveryEndpointsReturn404.set(false)
+        omitRequiredExtFromSchemaList.set(true)
+        singleExtSchemaFetchCount.set(0)
+
+        when:
+        TestExecutionSummary summary = runSpecMethods(baseUrl, [
+            [Rfc7644ResourcesSpec, "RFC7644-3.3-972658: Attributes whose mutability is 'readWrite' (see Section 2.2 of [RFC7643]) and that are omitted from the..."],
+            [Rfc7644ResourcesSpec, "RFC7644-3.5-8de339: Implementers MUST support HTTP PUT as specified in Section 4.3 of [RFC7231]."]
+        ])
+
+        then:
+        assert summary.failures.isEmpty() : summary.failures.collect { "${it.testIdentifier.displayName}: ${it.exception}" }.join("\n")
+        summary.testsSucceededCount == 2
+        summary.testsFailedCount == 0
+        summary.testsAbortedCount == 0
+        singleExtSchemaFetchCount.get() >= 1
     }
 
     private static TestExecutionSummary runSpecMethods(String targetBaseUrl, List<List> classAndMethodPairs) {
@@ -528,7 +728,10 @@ class ScimSchemaSupportSpec extends Specification {
                 if (listDiscoveryEndpointsReturn404.get()) {
                     sendError(ex, 404, null, "Not found")
                 } else {
-                    sendJson(ex, 200, listResponse([userSchema, groupSchema, entSchema, extSchema]))
+                    List<Map> listed = omitRequiredExtFromSchemaList.get()
+                        ? [userSchema, groupSchema, entSchema]
+                        : [userSchema, groupSchema, entSchema, extSchema]
+                    sendJson(ex, 200, listResponse(listed))
                 }
             } else if (path == "/Schemas/${USER_SCHEMA}") {
                 sendJson(ex, 200, userSchema)
@@ -537,6 +740,7 @@ class ScimSchemaSupportSpec extends Specification {
             } else if (path == "/Schemas/${ENTERPRISE_SCHEMA}") {
                 sendJson(ex, 200, entSchema)
             } else if (path == "/Schemas/${REQ_EXT_SCHEMA}") {
+                singleExtSchemaFetchCount.incrementAndGet()
                 sendJson(ex, 200, extSchema)
             } else {
                 sendError(ex, 404, null, "Schema not found")

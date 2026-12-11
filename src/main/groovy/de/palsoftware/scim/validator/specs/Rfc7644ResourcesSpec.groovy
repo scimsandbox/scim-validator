@@ -221,7 +221,10 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         given: "a POST that clears optional attributes with null and an empty array"
         String name = "res5fd1_${uniq()}@test.com"
         List<String> optionalSingle = findOptionalUserAttributes(["title", "nickName"])
-        List<String> optionalMulti = ["phoneNumbers", "emails"].findAll { !isUserAttrRequired(it) }
+        List<String> optionalMulti = findOptionalUserAttributes(["phoneNumbers", "emails"])
+        if (optionalSingle.isEmpty() && optionalMulti.isEmpty()) {
+            throw new TestAbortedException("Server has no optional readWrite title, nickName, phoneNumbers, or emails attributes to test clearing with null or []")
+        }
         Map<String, Object> overrides = new LinkedHashMap<>([userName: name])
         optionalSingle.each { overrides[it] = null }
         optionalMulti.each { overrides[it] = [] }
@@ -502,10 +505,14 @@ class Rfc7644ResourcesSpec extends ScimBaseSpec {
         given: "a user with values in an optional single-valued and an optional multi-valued attribute"
         List<String> optionalSingle = findOptionalUserAttributes(["title", "nickName", "displayName"])
         String singleAttr = optionalSingle ? optionalSingle[0] : null
-        String multiAttr = !isUserAttrRequired("emails") ? "emails" : (!isUserAttrRequired("phoneNumbers") ? "phoneNumbers" : null)
+        List<String> optionalMulti = findOptionalUserAttributes(["emails", "phoneNumbers"])
+        String multiAttr = optionalMulti ? optionalMulti[0] : null
+        if (singleAttr == null && multiAttr == null) {
+            throw new TestAbortedException("Server has no optional readWrite title, nickName, displayName, emails, or phoneNumbers attributes to test clearing with null or [] on PUT")
+        }
         Map<String, Object> extra = new LinkedHashMap<>()
         if (singleAttr != null) extra[singleAttr] = "To Clear"
-        if (multiAttr == "phoneNumbers") extra["phoneNumbers"] = [[value: "+1-555-555-0199", type: "work"]]
+        if ("phoneNumbers".equalsIgnoreCase(multiAttr)) extra[multiAttr] = [[value: "+1-555-555-0199", type: "work"]]
         String id = createFullUser(extra).jsonPath().getString("id")
         Map body = scimRequest().get("/Users/${id}").jsonPath().getMap("")
         if (singleAttr != null) {

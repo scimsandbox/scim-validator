@@ -627,22 +627,23 @@ abstract class ScimBaseSpec extends Specification {
             // Best-effort discovery; fall back to individual schema endpoints below
         }
 
-        if (currentState.schemasById.isEmpty()) {
-            Set<String> fallbackSchemaIds = new LinkedHashSet<>([USER_SCHEMA, GROUP_SCHEMA])
-            fallbackSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "User"))
-            fallbackSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "Group"))
-            fallbackSchemaIds.each { String schemaId ->
-                try {
-                    Response singleSchema = scimRequestQuiet().get("/Schemas/${schemaId}")
-                    if (singleSchema.statusCode() == 200) {
-                        Object parsed = singleSchema.jsonPath().get("")
-                        if (parsed instanceof Map) {
-                            registerSchemaDefinition(currentState, (Map<String, Object>) parsed)
-                        }
+        Set<String> neededSchemaIds = new LinkedHashSet<>([USER_SCHEMA, GROUP_SCHEMA])
+        neededSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "User"))
+        neededSchemaIds.addAll(ScimSchemaSupport.requiredSchemaExtensions(currentState.resourceTypesByName, "Group"))
+        neededSchemaIds.each { String schemaId ->
+            if (ScimSchemaSupport.findSchema(currentState.schemasById, schemaId) != null) {
+                return
+            }
+            try {
+                Response singleSchema = scimRequestQuiet().get("/Schemas/${schemaId}")
+                if (singleSchema.statusCode() == 200) {
+                    Object parsed = singleSchema.jsonPath().get("")
+                    if (parsed instanceof Map) {
+                        registerSchemaDefinition(currentState, (Map<String, Object>) parsed)
                     }
-                } catch (Exception ignored) {
-                    // Best-effort discovery
                 }
+            } catch (Exception ignored) {
+                // Best-effort discovery
             }
         }
 

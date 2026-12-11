@@ -172,20 +172,27 @@ final class ScimSchemaSupport {
             return [:]
         }
 
-        // Ensure schemas list exists and is a mutable copy
-        List<String> schemas = []
-        Object existingSchemas = payload.get("schemas")
-        if (existingSchemas instanceof List) {
-            (existingSchemas as List).each { Object s ->
-                if (s != null) {
-                    schemas << s.toString()
-                }
+        String effectiveSuffix = normalizeSuffix(uniqueSuffix)
+
+        // Default schemas to [coreSchemaUrn] only when absent; preserve explicit empty lists or non-list values untouched
+        String schemasKey = findKeyIgnoreCase(payload, "schemas")
+        List<Object> schemas = null
+        boolean modifySchemas = false
+        if (schemasKey == null) {
+            schemas = []
+            if (hasText(coreSchemaUrn)) {
+                schemas << coreSchemaUrn
+            }
+            payload.put("schemas", schemas)
+            modifySchemas = true
+        } else {
+            Object existingSchemas = payload.get(schemasKey)
+            if (existingSchemas instanceof List && !((List) existingSchemas).isEmpty()) {
+                schemas = new ArrayList<>((List) existingSchemas)
+                payload.put(schemasKey, schemas)
+                modifySchemas = true
             }
         }
-        if (schemas.isEmpty() && hasText(coreSchemaUrn)) {
-            schemas << coreSchemaUrn
-        }
-        payload.put("schemas", schemas)
 
         // Core schema required attributes
         Map<String, Object> coreSchema = findSchema(schemasById, coreSchemaUrn)
@@ -194,30 +201,33 @@ final class ScimSchemaSupport {
                 payload,
                 coreSchema.get("attributes") as List,
                 resourceTypeName,
-                uniqueSuffix,
+                effectiveSuffix,
                 faker,
                 baseUrl,
                 fillComplexSubAttributes
             )
         }
 
-        // Required schema extensions from /ResourceTypes
+        // Required schema extensions from /ResourceTypes (skip when caller supplied an explicit empty or non-list schemas)
         List<String> extensionsToCheck = []
-        if (includeRequiredExtensions) {
-            requiredSchemaExtensions(resourceTypesByName, resourceTypeName).each { String extUrn ->
-                if (!containsIgnoreCase(schemas, extUrn)) {
-                    schemas << extUrn
-                }
-                if (!containsIgnoreCase(extensionsToCheck, extUrn)) {
-                    extensionsToCheck << extUrn
+        if (modifySchemas) {
+            if (includeRequiredExtensions) {
+                requiredSchemaExtensions(resourceTypesByName, resourceTypeName).each { String extUrn ->
+                    if (!containsIgnoreCase(schemas, extUrn)) {
+                        schemas << extUrn
+                    }
+                    if (!containsIgnoreCase(extensionsToCheck, extUrn)) {
+                        extensionsToCheck << extUrn
+                    }
                 }
             }
-        }
 
-        // Also check any extension URNs already listed in payload.schemas
-        schemas.each { String urn ->
-            if (!urn.equalsIgnoreCase(coreSchemaUrn) && !containsIgnoreCase(extensionsToCheck, urn)) {
-                extensionsToCheck << urn
+            // Also check any extension URNs already listed in payload.schemas
+            schemas.each { Object entry ->
+                String urn = entry?.toString()
+                if (hasText(urn) && !urn.equalsIgnoreCase(coreSchemaUrn) && !containsIgnoreCase(extensionsToCheck, urn)) {
+                    extensionsToCheck << urn
+                }
             }
         }
 
@@ -238,7 +248,7 @@ final class ScimSchemaSupport {
                     extCopy,
                     extAttrs,
                     resourceTypeName,
-                    uniqueSuffix,
+                    effectiveSuffix,
                     faker,
                     baseUrl,
                     fillComplexSubAttributes
@@ -250,7 +260,7 @@ final class ScimSchemaSupport {
                     extContainer,
                     extAttrs,
                     resourceTypeName,
-                    uniqueSuffix,
+                    effectiveSuffix,
                     faker,
                     baseUrl,
                     fillComplexSubAttributes
@@ -334,8 +344,6 @@ final class ScimSchemaSupport {
         if (subAttrs == null) {
             return
         }
-        boolean hasValue = findKeyIgnoreCase(subContainer, "value") != null
-        boolean hasRef = findKeyIgnoreCase(subContainer, '$ref') != null
         subAttrs.each { Object item ->
             if (!(item instanceof Map)) {
                 return
@@ -353,6 +361,8 @@ final class ScimSchemaSupport {
             }
             // In SCIM reference-bearing complex objects (e.g. EnterpriseUser.manager, Group.members),
             // 'value' and '$ref' identify the same resource; never synthesize an unrelated counterpart.
+            boolean hasValue = findKeyIgnoreCase(subContainer, "value") != null
+            boolean hasRef = findKeyIgnoreCase(subContainer, '$ref') != null
             if (('$ref'.equalsIgnoreCase(subName) && hasValue) || ("value".equalsIgnoreCase(subName) && hasRef)) {
                 return
             }
@@ -375,7 +385,8 @@ final class ScimSchemaSupport {
         if (attr == null) {
             return null
         }
-        Object singleValue = synthesizeSingleValue(attr, parentName, resourceTypeName, uniqueSuffix, faker, baseUrl)
+        String effectiveSuffix = normalizeSuffix(uniqueSuffix)
+        Object singleValue = synthesizeSingleValue(attr, parentName, resourceTypeName, effectiveSuffix, faker, baseUrl)
         if (singleValue == null) {
             return null
         }
@@ -388,7 +399,7 @@ final class ScimSchemaSupport {
     private static Object synthesizeSingleValue(Map attr,
                                                 String parentName,
                                                 String resourceTypeName,
-                                                String uniqueSuffix,
+                                                String effectiveSuffix,
                                                 Faker faker,
                                                 String baseUrl) {
         String type = effectiveType(attr)
@@ -397,7 +408,7 @@ final class ScimSchemaSupport {
         String lowerParent = parentName?.toLowerCase(Locale.ROOT) ?: ""
 
         if (type == "complex") {
-            return synthesizeComplexObject(attr, resourceTypeName, uniqueSuffix, faker, baseUrl)
+            return synthesizeComplexObject(attr, resourceTypeName, effectiveSuffix, faker, baseUrl)
         }
 
         // Honor canonicalValues when declared
@@ -413,17 +424,17 @@ final class ScimSchemaSupport {
             case "boolean":
                 return Boolean.TRUE
             case "integer":
-                return isUnique(attr) ? (Math.abs(uniqueSuffix.hashCode()) % 100_000 + 1) : 42
+                return isUnique(attr) ? (Integer.remainderUnsigned(effectiveSuffix.hashCode(), 100_000) + 1) : 42
             case "decimal":
-                return isUnique(attr) ? Double.valueOf("${Math.abs(uniqueSuffix.hashCode()) % 1000}.5") : 1.5d
+                return isUnique(attr) ? Double.valueOf("${Integer.remainderUnsigned(effectiveSuffix.hashCode(), 1000)}.5") : 1.5d
             case "datetime":
                 return "2026-01-15T12:00:00Z"
             case "binary":
-                return Base64.encoder.encodeToString("scim-bin-${uniqueSuffix}".getBytes(StandardCharsets.UTF_8))
+                return Base64.encoder.encodeToString("scim-bin-${effectiveSuffix}".getBytes(StandardCharsets.UTF_8))
             case "reference":
-                return synthesizeReferenceValue(attr, uniqueSuffix, baseUrl)
+                return synthesizeReferenceValue(attr, effectiveSuffix, baseUrl)
             default:
-                return synthesizeStringValue(attr, attrName, lowerName, lowerParent, resourceTypeName, uniqueSuffix, faker)
+                return synthesizeStringValue(attr, attrName, lowerName, lowerParent, resourceTypeName, effectiveSuffix, faker)
         }
     }
 
@@ -482,7 +493,7 @@ final class ScimSchemaSupport {
             }
         }
 
-        return obj
+        return obj.isEmpty() ? null : obj
     }
 
     private static void addSubIfWritable(Map<String, Object> obj,
@@ -649,12 +660,12 @@ final class ScimSchemaSupport {
     }
 
     private static boolean isReadWriteOptional(Map attr) {
-        String mut = ScimBaseSpec.effectiveAttrMutability(attr).toLowerCase(Locale.ROOT)
+        String mut = (ScimBaseSpec.effectiveAttrMutability(attr) ?: "readWrite").trim().toLowerCase(Locale.ROOT)
         return mut == "readwrite" && !ScimBaseSpec.asBoolean(attr.get("required"), false)
     }
 
     private static boolean isReadOnly(Map attr) {
-        return "readonly".equalsIgnoreCase(ScimBaseSpec.effectiveAttrMutability(attr))
+        return "readonly".equalsIgnoreCase((ScimBaseSpec.effectiveAttrMutability(attr) ?: "readWrite").trim())
     }
 
     private static String effectiveType(Map attr) {
@@ -674,6 +685,10 @@ final class ScimSchemaSupport {
         return attrName != null && SERVER_MANAGED_ATTRS.contains(attrName.toLowerCase(Locale.ROOT))
     }
 
+    private static String normalizeSuffix(String uniqueSuffix) {
+        return hasText(uniqueSuffix) ? uniqueSuffix : UUID.randomUUID().toString().substring(0, 8)
+    }
+
     private static boolean hasText(String value) {
         return value != null && !value.isBlank()
     }
@@ -688,7 +703,7 @@ final class ScimSchemaSupport {
         return map.keySet().find { it != null && it.equalsIgnoreCase(targetKey) }
     }
 
-    private static boolean containsIgnoreCase(List<String> list, String target) {
-        return list != null && target != null && list.any { it != null && it.equalsIgnoreCase(target) }
+    private static boolean containsIgnoreCase(List<?> list, String target) {
+        return list != null && target != null && list.any { it != null && it.toString().equalsIgnoreCase(target) }
     }
 }

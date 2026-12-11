@@ -882,7 +882,7 @@ class Rfc7643AttributeModelSpec extends ScimBaseSpec {
         expect:
         String prefix = "w1eq_${uniq()}"
         List<String> optionalSingle = findOptionalUserAttributes(["nickName", "title"])
-        boolean phoneOptional = !isUserAttrRequired("phoneNumbers")
+        boolean phoneOptional = !findOptionalUserAttributes(["phoneNumbers"]).isEmpty()
         List<String> checkedAttrs = []
         Map<String, Object> nullOverrides = [:]
         Map<String, Object> seededOverrides = [:]
